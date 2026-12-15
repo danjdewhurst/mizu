@@ -44,6 +44,7 @@ canvas.addEventListener('webglcontextrestored', start)
 function toggle(id, action) {
   const b = document.getElementById(id)
   b.onclick = () => {
+    input.dismissHint()
     const on = b.getAttribute('aria-pressed') !== 'true'
     action(on)
     b.setAttribute('aria-pressed', String(on))
@@ -55,20 +56,30 @@ toggle('night', (on) => {
   pond.wave.pulse(pond.w * 0.5, pond.h * 0.5, 3, 7)
   note(0.24, 0.55, true)
 })
+const focusButton = document.querySelector('#focus')
 function focus(active) {
+  if (immersive && !active) input.restoreHint()
   immersive = active
   document.body.classList.toggle('immersive', active)
-  document.querySelector('#focus').setAttribute('aria-pressed', String(active))
+  focusButton.setAttribute('aria-pressed', String(active))
 }
 toggle('focus', (on) => {
   focus(on)
   if (on && document.fullscreenEnabled) document.documentElement.requestFullscreen().catch(() => {})
   if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {})
 })
-document.addEventListener('fullscreenchange', () => focus(!!document.fullscreenElement))
+document.addEventListener('fullscreenchange', () => {
+  // A pending fullscreen request can finish after the renderer fails.
+  if (focusButton.hidden && document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {})
+    return
+  }
+  focus(!!document.fullscreenElement)
+})
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && immersive) focus(false)
   if (!e.metaKey && !e.altKey && !e.ctrlKey && !e.repeat) {
+    if (e.key.startsWith('Arrow') || ['KeyF', 'KeyR', 'Space'].includes(e.code)) input.dismissHint()
     if (e.code === 'KeyF') pond.feed(pond.w * 0.5, pond.h * 0.5)
     if (e.code === 'KeyR') pressed.add('r')
   }
@@ -94,6 +105,7 @@ const touches = new Map()
 const coords = (e) => [(e.clientX * pond.w) / canvas.clientWidth, (e.clientY * pond.h) / canvas.clientHeight]
 canvas.onpointerdown = (e) => {
   if (e.button !== 0) return
+  input.dismissHint()
   document.activeElement.blur()
   canvas.setPointerCapture(e.pointerId)
   const [x, y] = coords(e)
@@ -180,10 +192,10 @@ async function start() {
     )
   } catch (e) {
     if (run !== generation) return
-    document.querySelector('#hint').textContent = e.message.includes('WebGL 2')
-      ? e.message
-      : 'The pond failed to load. Reload to try again.'
-    document.querySelector('#motion').style.display = 'none'
+    focusButton.hidden = true
+    focus(false)
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+    input.fail(e.message.includes('WebGL 2') ? e.message : 'The pond failed to load. Reload to try again.')
     console.error(e)
   }
 }

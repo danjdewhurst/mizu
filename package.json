@@ -4,7 +4,7 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "test": "node --test tests/pond.test.mjs",
+    "test": "node --test tests/*.test.mjs",
     "measure": "node tests/measure.mjs",
     "dev": "npx --yes wrangler@4.173.1 dev",
     "deploy": "npm test && npx --yes wrangler@4.173.1 deploy"
