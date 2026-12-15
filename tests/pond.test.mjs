@@ -34,6 +34,21 @@ test('Food attracts fish and disappears after a bite', () => {
   assert.ok(p.food.length < 6)
 })
 
+test('Koi rise toward food and draw in order from deep to shallow', () => {
+  const p = create()
+  const deep = p.school.reduce((a, b) => (a.depth < b.depth ? a : b))
+  const start = deep.depth
+  p.feed(deep.x, deep.y - 230)
+  for (let frame = 0; frame < 24; frame++) {
+    p.step(1 / 60, 0, 0, false)
+    for (let i = 1; i < p.school.length; i++) {
+      assert.ok(p.school[i - 1].depth <= p.school[i].depth)
+    }
+  }
+  assert.ok(deep.depth > start + 0.1)
+  assert.ok(p.school.every((fish) => fish.depth > 0 && fish.depth <= 1))
+})
+
 test('Repeated turns, showers, shakes and taps keep all positions finite and buffers in bounds', () => {
   const p = create()
   for (let i = 0; i < 480; i++) {

@@ -44,6 +44,7 @@ canvas.addEventListener('webglcontextrestored', start)
 function toggle(id, action) {
   const b = document.getElementById(id)
   b.onclick = () => {
+    input.dismissHint()
     const on = b.getAttribute('aria-pressed') !== 'true'
     action(on)
     b.setAttribute('aria-pressed', String(on))
@@ -69,6 +70,7 @@ document.addEventListener('fullscreenchange', () => focus(!!document.fullscreenE
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && immersive) focus(false)
   if (!e.metaKey && !e.altKey && !e.ctrlKey && !e.repeat) {
+    if (e.key.startsWith('Arrow') || ['KeyF', 'KeyR', 'Space'].includes(e.code)) input.dismissHint()
     if (e.code === 'KeyF') pond.feed(pond.w * 0.5, pond.h * 0.5)
     if (e.code === 'KeyR') pressed.add('r')
   }
@@ -94,6 +96,7 @@ const touches = new Map()
 const coords = (e) => [(e.clientX * pond.w) / canvas.clientWidth, (e.clientY * pond.h) / canvas.clientHeight]
 canvas.onpointerdown = (e) => {
   if (e.button !== 0) return
+  input.dismissHint()
   document.activeElement.blur()
   canvas.setPointerCapture(e.pointerId)
   const [x, y] = coords(e)
@@ -180,7 +183,9 @@ async function start() {
     )
   } catch (e) {
     if (run !== generation) return
-    document.querySelector('#hint').textContent = e.message.includes('WebGL 2')
+    const hint = document.querySelector('#hint')
+    hint.classList.remove('quiet')
+    hint.textContent = e.message.includes('WebGL 2')
       ? e.message
       : 'The pond failed to load. Reload to try again.'
     document.querySelector('#motion').style.display = 'none'

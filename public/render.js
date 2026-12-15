@@ -58,8 +58,25 @@ void main(){
 const surface =
   common +
   `
-uniform sampler2D lightTex;
+uniform sampler2D lightTex, canopy;
 uniform float rain;
+// Reuse the maple silhouettes at opposite corners of the pond artwork.
+// The reflection sways independently and bends more than the pond bed.
+float branches(vec2 n,vec2 s,float t){
+  if(uv.y>=.36 && uv.y<=.55) return 0.;
+  vec2 wind=vec2(sin(t*.63+uv.y*5.),cos(t*.48+uv.x*4.));
+  vec2 drift=wind*10.+s*2.4+100.*n/(1.+length(n));
+  vec2 v=uv+drift/size-tilt*.035;
+  vec2 top=vec2(.13,.025)+v*size/vec2(2260.,1410.);
+  vec2 bottom=vec2(.97,.96)-(1.-v)*size/vec2(2050.,1280.);
+  vec2 q=uv.y<.36?top:bottom;
+  float mask=uv.y<.36?(1.-smoothstep(.18,.36,uv.y))*(1.-smoothstep(.45,.7,top.x))
+                     :smoothstep(.55,.84,uv.y)*smoothstep(.5,.75,bottom.x);
+  if(mask==0.) return 0.;
+  float leaves=textureLod(canopy,q,.6).g;
+  float sky=textureLod(canopy,q,5.).g;
+  return mask*smoothstep(.005,.065,sky-leaves);
+}
 void main(){
   vec2 p=uv*size;
   float t=time*.46;
@@ -76,28 +93,36 @@ void main(){
   float layer2=texture(lightTex,field.yx*1.23-vec2(.011,.018)*t).g;
   float ca=layer1+.68*layer2+layer1*layer2*3.5;
   float light=clamp(.56+.28*sin(a.x*2.4-a.y*1.3)+.24*cos(a.y*3.4+a.x*1.3),0.,1.);
-  float caust=ca*light*1.05;
+  float bank=smoothstep(.24,.57,length(uv-vec2(.55,.54)));
+  float caust=ca*light*(.19+.58*bank)*(1.-.84*smoothstep(.25,.7,c.r));
+  float shade=branches(n,s,t)*(1.-rain*.55);
   float sunlit=1.-rain*.58;
-  float sparkle=pow(clamp(abs(dot(n,vec2(.64,.77)))*4.15+.245*s.x+.13*s.y,0.,1.),5.);
-  float edge=length(n);
+  // Keep steep drag waves from turning into a solid white streak.
+  float slope=length(n);
+  float edge=slope/(1.+1.8*slope);
+  float sparkle=pow(clamp(abs(dot(n,vec2(.64,.77)))*3.4+.245*s.x+.13*s.y,0.,1.),5.);
+  sparkle*=.72/(1.+1.6*slope);
   vec3 lit=c*vec3(1.03,1.,.93)+vec3(.012,.064,.04)*light;
   vec2 ray=uv-vec2(.17,-.036)+tilt*.02;
   float phi=atan(ray.x,ray.y);
   float shaft=.57+.1*cos(phi*48.+.5*s.x)+.07*cos(phi*91.+t*.4);
   vec3 sun=exp(-4.6*length(ray))*vec3(.94,.46,.085)*shaft*sunlit;
-  lit+=sun*(.6+1.45*c);
+  lit*=mix(vec3(.83,.83,.92),vec3(1.,.99,1.),smoothstep(.16,.65,c.r));
+  lit+=sun*(.32+.68*c);
+  lit*=1.-.56*(1.-smoothstep(.0,.22,uv.y))*(1.-smoothstep(.17,.5,uv.x));
   lit+=caust*(vec3(.5,.76,.43)+c*.24)*sunlit;
   lit+=vec3(1.,.95,.76)*sparkle*.79+edge*vec3(.17,.27,.28);
-  lit*=1.+dot(n,vec2(-.36,-.42));
+  lit*=1.+dot(n,vec2(-.36,-.42))/(1.+slope);
   lit=mix(lit,lit*vec3(.59,.74,.91)+vec3(.016,.032,.052),rain);
+  lit=mix(lit,vec3(.008,.073,.067),shade*.53);
   if(night<.002){
     color=vec4(lit*(1.07-.62*dot(uv-.5,uv-.5)),1.);
     return;
   }
-  vec3 moon=c*vec3(.14,.35,.63)+vec3(.006,.012,.056);
+  vec3 moon=c*vec3(.22,.37,.61)+vec3(.006,.012,.056);
   float pearl=pow(max(c.r,c.g),3.);
-  moon+=pearl*(vec3(.57,.53,.49)*c+vec3(.106,.052,.08));
-  moon+=vec3(.065,.84,1.)*(caust*.35+edge*1.22+sparkle*.51);
+  moon+=pearl*(vec3(.60,.56,.51)*c+vec3(.106,.052,.08));
+  moon+=vec3(.065,.84,1.)*(caust*.55+edge*1.22+sparkle*.51);
   moon+=vec3(.31,.29,.48)*sparkle;
   // The reflected moon breaks up across crests and shifts with the viewer.
   vec2 center=vec2(size.y>size.x?.53:.52,.18)-tilt*vec2(.09,.068);
@@ -105,14 +130,15 @@ void main(){
   vec2 r=((uv-center)*size+n*157.+s*vec2(3.2,1.9))/radius;
   r.x+=.024*sin(p.y*.39+t*1.66)+.019*sin(p.y*.137-t*2.3);
   float dist=length(r);
-  float disc=1.-smoothstep(.93,1.03,dist);
+  float disc=1.-smoothstep(.86,1.09,dist+.033*s.x+.054*sin(uv.y*275.+s.y));
   float halo=exp(-dist*.85)*.82+exp(-abs(dist-1.)*4.)*.16;
   float trail=exp(-abs(r.x)*1.12)*exp(-abs(r.y)*.26);
   float fleck=smoothstep(.36,.87,sin(p.y*.43+t+s.x)*s.y);
-  vec3 reflection=vec3(.24,.58,1.)*halo + vec3(.3,.76,.96)*trail*fleck*.62;
+  vec3 reflection=vec3(.24,.58,1.)*halo + vec3(.3,.76,.96)*trail*fleck*.32;
   moon+=reflection*(1.-rain*.55);
   vec3 ivory=vec3(.91,.977,1.)*(.96+.04*s.y);
-  moon=mix(moon,ivory,disc*(.83-rain*.49));
+  moon=mix(moon,ivory,disc*(.63-rain*.35));
+  moon=mix(moon,vec3(.006,.025,.064),shade*.43);
   vec2 v=uv-.5;
   color=vec4(mix(lit,moon,night)*(1.07-.62*dot(v,v)),1.);
 }`
@@ -127,7 +153,7 @@ out float z;
 void main(){
   vec2 offset=(20.+(1.-shade)*70.)*vec2(.66,1.)*shadow;
   gl_Position=vec4(((pos+offset)/size-.5)*vec2(2,-2),0,1);
-  uv=tex;z=mix(shade,-.31,shadow);
+  uv=tex;z=mix(shade,-.46,shadow);
 }`
 const objectFrag =
   common +
@@ -135,7 +161,7 @@ const objectFrag =
 in float z;
 uniform float plant;
 void main(){
-  vec4 a=z<0.?textureLod(art,uv,5.35):texture(art,uv);
+  vec4 a=z<0.?textureLod(art,uv,4.75):texture(art,uv);
   if(z<0.){
     color=vec4(.002,.038,.041,-z*a.a);
   }else{
@@ -221,6 +247,7 @@ export async function renderer(canvas) {
       'night',
       'waves',
       'lightTex',
+      'canopy',
       'rain',
       'shadow',
       'plant',
@@ -269,6 +296,8 @@ export async function renderer(canvas) {
   gl.drawArrays(gl.TRIANGLES, 0, 3)
   gl.activeTexture(gl.TEXTURE2)
   gl.bindTexture(T, highlights)
+  gl.activeTexture(gl.TEXTURE3)
+  gl.bindTexture(T, pond)
   gl.activeTexture(gl.TEXTURE0)
   gl.deleteProgram(bake.p)
   const buffer = gl.createBuffer()
@@ -331,6 +360,7 @@ export async function renderer(canvas) {
     gl.texSubImage2D(T, 0, 0, 0, wave.w, wave.h, gl.RG, gl.UNSIGNED_BYTE, wave.normals)
     gl.uniform1i(water.waves, 1)
     gl.uniform1i(water.lightTex, 2)
+    gl.uniform1i(water.canopy, 3)
     gl.uniform1f(water.rain, state.rain)
     gl.activeTexture(gl.TEXTURE0)
     gl.drawArrays(gl.TRIANGLES, 0, 3)

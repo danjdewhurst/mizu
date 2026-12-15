@@ -114,7 +114,9 @@ class Koi {
     this.trail = new Float32Array(30 * 3)
     this.tip = 0
     this.lastSpark = 0
-    this.depth = 0.94
+    // Greater values place a koi closer to the surface.
+    this.level = [0.95, 0.93, 0.75, 0.95, 0.82][i]
+    this.depth = this.level
   }
   swim(world, dt) {
     const { w, h, nx, ny, t, food, school, wave } = world
@@ -173,11 +175,11 @@ class Koi {
         const dx = this.x - other.x + sx * k * 96,
           dy = this.y - other.y + sy * k * 96
         const d2 = dx * dx + dy * dy
-        if (d2 > 205 * 205) continue
+        const space = k ? 165 : 225
+        if (d2 >= space * space) continue
         const d = Math.sqrt(d2) || 1
         const towards = -(dx * hx + dy * hy) / d
-        const space = k ? 144 : 190
-        const f = Math.max(0, 1 - d / space) * (k ? 0.95 : 3.3) * (meal ? 0.65 : 1)
+        const f = (1 - d / space) * (k ? 0.95 : 3.3) * (meal ? 0.65 : 1)
         tx += (dx / d) * f
         ty += (dy / d) * f
         if (!k && towards > 0.18 && d < 148) brake = Math.min(brake, clamp((d - 65) / 83, 0.18, 1))
@@ -203,7 +205,7 @@ class Koi {
       ? clamp(dist * 2.5, 57, 323)
       : drive > 0.07
         ? clamp(dist * 1.2, 43, 149 + drive * 108)
-        : 58 + 17 * sin(t * 1.3 + this.id)
+        : 38 + this.id * 2 + 14 * sin(t * (0.95 + this.id * 0.13) + this.id)
     const turnLimit = meal ? 3.25 : 2.38
     const desiredSpeed = speed * clamp(1 - abs(err) * 0.39, 0.2, 1) * brake
     this.pace += (desiredSpeed - this.pace) * ease(desiredSpeed < this.pace ? 8 : 4, dt)
@@ -213,7 +215,8 @@ class Koi {
       dy = sin(this.dir) * this.pace * dt
     this.x += dx * clamp(((dx < 0 ? this.x : w - this.x) - 12) / 50, 0, 1)
     this.y += dy * clamp(((dy < 0 ? this.y : h - this.y) - 12) / 50, 0, 1)
-    this.depth += (0.92 + 0.065 * sin(t * 0.85 + this.id * 2.3) - this.depth) * ease(2, dt)
+    const level = meal ? 1 : this.level + 0.05 * sin(t * 0.85 + this.id * 2.3)
+    this.depth += (level - this.depth) * ease(2, dt)
     const follow = exp(-dt * (23 + this.pace * 0.078))
     this.bones[0] = this.dir
     for (let j = 1; j <= joints; j++) {
@@ -287,18 +290,18 @@ class Koi {
 }
 
 const layout = [
-  [0.38, 0.39, 0.82, 505, 0, -2.38],
-  [0.57, 0.33, 2.43, 490, 1, 1.47],
-  [0.316, 0.635, 0.34, 363, 2, 1.72],
-  [0.58, 0.51, -0.68, 538, 0, 0.81],
-  [0.71, 0.35, -2.18, 419, 3, 1.74],
+  [0.34, 0.38, 1.19, 505, 0, -2.38],
+  [0.57, 0.3, 2.43, 490, 1, 1.47],
+  [0.265, 0.645, 0.34, 363, 2, 1.72],
+  [0.57, 0.575, -0.32, 538, 0, 0.81],
+  [0.77, 0.49, -1.74, 419, 3, 1.74],
 ]
 const portrait = [
-  [0.48, 0.33, 0.92, 477, 0, -1.56],
-  [0.56, 0.48, 2.15, 480, 1, 1.29],
-  [0.42, 0.57, 0.83, 366, 2, 1.48],
-  [0.5, 0.65, -0.86, 467, 0, -0.65],
-  [0.62, 0.6, -2.13, 370, 3, 1.81],
+  [0.38, 0.29, 1.31, 477, 0, -1.56],
+  [0.65, 0.435, 1.87, 480, 1, 1.29],
+  [0.28, 0.51, 0.95, 366, 2, 1.48],
+  [0.45, 0.685, -0.76, 467, 0, -0.65],
+  [0.765, 0.61, -1.28, 370, 3, 1.81],
 ]
 
 export class Pond {
@@ -478,10 +481,10 @@ export class Pond {
       points.point(
         w * x + cos(t * 0.47 + a) * 33 + nx * 55,
         h * y + sin(t * 0.55 + a * 4) * 35 + ny * 55,
-        (8 + 24 * r) * (1 + night * 1.8),
+        (8 + 24 * r) * (1 + night * 0.75),
         2,
         r,
-        glint * (0.68 + night * 1.1),
+        glint * (0.68 + night * 0.58),
       )
     }
   }

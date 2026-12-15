@@ -2,6 +2,7 @@ import { clamp } from './pond.js'
 
 const idle = 'Tap to feed · Drag to ripple · Hold for rain'
 const guide = 'Tilt to guide the koi · Shake for petals'
+const pointer = 'Move to guide the koi · Press Space for petals'
 const ios =
   /iP(ad|hone|od)/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
@@ -14,18 +15,29 @@ export function sensor(shake) {
   const center = document.querySelector('#zero')
   let watchdog,
     notice,
+    fade,
     settleUntil = 0
+  function showHint(text, temporary = false) {
+    clearTimeout(fade)
+    hint.classList.remove('quiet')
+    hint.textContent = text
+    if (temporary) fade = setTimeout(dismissHint, 5000)
+  }
+  function dismissHint() {
+    // Keep permission prompts, calibration messages and errors visible.
+    if ([idle, guide, pointer].includes(hint.textContent)) hint.classList.add('quiet')
+  }
   center.onclick = () => {
     if (!last) return
     base = { x: last.x, pitch: Math.atan2(last.y, last.z), rot: orientation() }
     input.x = input.y = 0
-    hint.textContent = 'Tilt centered'
+    showHint('Tilt centered')
     clearTimeout(notice)
     notice = setTimeout(() => {
-      if (input.mode === 'motion') hint.textContent = guide
+      if (input.mode === 'motion') showHint(guide, true)
     }, 1300)
   }
-  const input = { x: 0, y: 0, mode: 'idle' }
+  const input = { x: 0, y: 0, mode: 'idle', dismissHint }
   let base,
     last,
     deadline,
@@ -36,8 +48,9 @@ export function sensor(shake) {
     input.mode = name
     center.hidden = name !== 'motion'
     label.textContent = title
-    hint.textContent = description
-    button.classList.toggle('live', name === 'motion' || name === 'mouse')
+    const live = name === 'motion' || name === 'mouse'
+    showHint(description, live)
+    button.classList.toggle('live', live)
     button.disabled = name === 'wait'
   }
   function reset() {
@@ -53,7 +66,7 @@ export function sensor(shake) {
   function fallback(message) {
     reset()
     if (matchMedia('(pointer:fine)').matches) {
-      mode('mouse', 'Stop pointer tilt', 'Move to guide the koi · Press Space for petals')
+      mode('mouse', 'Stop pointer tilt', pointer)
     } else {
       mode('idle', 'Try motion again', message + ' · Tap to feed or drag to ripple')
     }
