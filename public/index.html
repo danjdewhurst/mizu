@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#032c31" />
+    <meta name="description" content="Tilt your phone to guide five koi. Feed them, make ripples and listen to the rain in a moonlit pond." />
+    <title>Mizu — A living koi pond</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23b81c18' rx='4'/%3E%3Ctext x='3' y='25' font-size='26' fill='white'%3E水%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="preload" as="image" href="art/pond.webp" />
+    <link rel="preload" as="image" href="art/koi.webp" />
+    <link rel="preload" as="image" href="art/pads.webp" />
+  </head>
+  <body>
+    <canvas
+      tabindex="0"
+      role="application"
+      aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight F R Space"
+      aria-label="Koi pond. Tap to feed fish, drag to create ripples, or hold for rain. Use the arrow keys to tilt. Press F to feed, R for rain, Space for petals."
+    ></canvas>
+    <header>
+      <h1>
+        Mizu<span aria-hidden="true"
+          ><svg viewBox="0 0 36 36">
+            <path
+              fill="currentColor"
+              stroke="none"
+              d="M16 4q6 1 4 4l-.3 6q2 3 3 3 5-5 5-8 6 3 2 5l-6 4q5 6 10 7l-6 2q-3-1-8-11v12q0 6-4 4l-5-5q6 3 6 0V9zM4 14q3 1 9-2l3 2q-4 10-14 14 8-7 10-13l-6 2z"
+            /></svg
+        ></span>
+      </h1>
+      <nav aria-label="Pond controls">
+        <button id="sound" aria-label="Sound" aria-pressed="false" title="Sound">
+          <svg viewBox="0 0 24 24">
+            <path d="M11 3 5.8 8H2v8h3.8l5.2 5z" />
+            <path class="off" d="m16 10 5 5m0-5-5 5" />
+            <path class="on" d="M15 8q4 4 0 8m3-11q7 7 0 14" />
+          </svg>
+        </button>
+        <button id="night" aria-label="Moonlight" aria-pressed="false" title="Moonlight">
+          <svg class="off" viewBox="0 0 24 24">
+            <path d="M9 2.7A9.65 9.65 0 1 0 21.3 15 9.5 9.5 0 0 1 9 2.7Z" />
+          </svg>
+          <svg class="on" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="4.2" />
+            <path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2.2 2.2M18 18l2 2M4 20l2-2M18 6l2-2" />
+          </svg>
+        </button>
+        <button id="focus" aria-label="Immersive view" aria-pressed="false" title="Immersive view">
+          <svg viewBox="0 0 24 24">
+            <path class="off" d="M3 8V3h5m8 0h5v5m0 8v5h-5M8 21H3v-5" />
+            <path class="on" d="M8 3v5H3m13-5v5h5m-5 13v-5h5M3 16h5v5" />
+          </svg>
+        </button>
+      </nav>
+    </header>
+    <footer>
+      <div class="actions">
+        <button id="motion">
+          <svg class="idle" viewBox="0 0 36 30">
+            <rect x="11" y="2" width="14" height="26" rx="2" transform="rotate(18 18 15)" />
+            <path d="M6 9Q3 11 4 15M3 6Q-1 10 1 17m29-2q1 4-2 6m5-8q3 6-2 11" />
+          </svg>
+          <svg class="active" viewBox="0 0 32 32">
+            <circle cx="16" cy="16" r="13" />
+            <circle id="indicator" cx="16" cy="16" r="4" fill="currentColor" />
+          </svg>
+          <span>Enable motion</span>
+        </button>
+        <button id="zero" hidden aria-label="Recenter tilt" title="Recenter tilt">
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="7.6" />
+            <path d="M12 2v4m0 12v4M2 12h4m12 0h4" />
+            <circle cx="12" cy="12" r="1.65" fill="currentColor" />
+          </svg>
+        </button>
+      </div>
+      <div id="hint" role="status">Tap to feed · Drag to ripple · Hold for rain</div>
+    </footer>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>
