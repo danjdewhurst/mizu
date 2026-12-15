@@ -17,11 +17,14 @@ export function sensor(shake) {
     notice,
     fade,
     settleUntil = 0
-  function showHint(text, temporary = false) {
+  function restoreHint() {
     clearTimeout(fade)
     hint.classList.remove('quiet')
+    if ([guide, pointer].includes(hint.textContent)) fade = setTimeout(dismissHint, 5000)
+  }
+  function showHint(text) {
     hint.textContent = text
-    if (temporary) fade = setTimeout(dismissHint, 5000)
+    restoreHint()
   }
   function dismissHint() {
     // Keep permission prompts, calibration messages and errors visible.
@@ -34,10 +37,10 @@ export function sensor(shake) {
     showHint('Tilt centered')
     clearTimeout(notice)
     notice = setTimeout(() => {
-      if (input.mode === 'motion') showHint(guide, true)
+      if (input.mode === 'motion') showHint(guide)
     }, 1300)
   }
-  const input = { x: 0, y: 0, mode: 'idle', dismissHint, fail }
+  const input = { x: 0, y: 0, mode: 'idle', dismissHint, restoreHint, fail }
   let base,
     last,
     deadline,
@@ -49,7 +52,7 @@ export function sensor(shake) {
     center.hidden = name !== 'motion'
     label.textContent = title
     const live = name === 'motion' || name === 'mouse'
-    showHint(description, live)
+    showHint(description)
     button.classList.toggle('live', live)
     button.disabled = name === 'wait'
   }
@@ -140,6 +143,7 @@ export function sensor(shake) {
       }, 1000)
       deadline = setTimeout(() => fallback('No motion signal'), 2000)
     } catch {
+      if (request !== token) return
       fallback('Motion access unavailable')
     }
   }

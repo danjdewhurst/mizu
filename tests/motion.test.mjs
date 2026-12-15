@@ -30,18 +30,35 @@ function setup(t, permission, fine = false) {
   return { input, button, center, hint, sample }
 }
 
-test('A late motion grant cannot replace a pond error', async (t) => {
-  const permission = Promise.withResolvers()
-  const { input, button, hint, sample } = setup(t, permission.promise)
-  const request = button.onclick()
-  input.fail('Pond error')
-  permission.resolve('granted')
-  await request
+for (const outcome of ['resolve', 'reject']) {
+  test(`Late permission promises cannot replace a pond error on ${outcome}`, async (t) => {
+    const permission = Promise.withResolvers()
+    const { input, button, hint, sample } = setup(t, permission.promise, true)
+    const request = button.onclick()
+    input.fail('Pond error')
+    if (outcome === 'resolve') permission.resolve('granted')
+    else permission.reject(new Error('Permission unavailable'))
+    await request
+    sample()
+    t.mock.timers.tick(8000)
+    assert.equal(input.mode, 'idle')
+    assert.equal(hint.textContent, 'Pond error')
+    assert.ok(button.hidden)
+  })
+}
+
+test('Restored motion tips get a fresh timeout', async (t) => {
+  const { input, button, hint, sample } = setup(t, 'granted')
+  await button.onclick()
   sample()
-  t.mock.timers.tick(8000)
-  assert.equal(input.mode, 'idle')
-  assert.equal(hint.textContent, 'Pond error')
-  assert.ok(button.hidden)
+  input.dismissHint()
+  assert.ok(hint.classList.has('quiet'))
+  t.mock.timers.tick(4900)
+  input.restoreHint()
+  t.mock.timers.tick(200)
+  assert.ok(!hint.classList.has('quiet'))
+  t.mock.timers.tick(4800)
+  assert.ok(hint.classList.has('quiet'))
 })
 
 test('A pond error cancels calibration notices and stops motion', async (t) => {

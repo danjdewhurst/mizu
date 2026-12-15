@@ -56,18 +56,26 @@ toggle('night', (on) => {
   pond.wave.pulse(pond.w * 0.5, pond.h * 0.5, 3, 7)
   note(0.24, 0.55, true)
 })
+const focusButton = document.querySelector('#focus')
 function focus(active) {
-  if (immersive && !active) document.querySelector('#hint').classList.remove('quiet')
+  if (immersive && !active) input.restoreHint()
   immersive = active
   document.body.classList.toggle('immersive', active)
-  document.querySelector('#focus').setAttribute('aria-pressed', String(active))
+  focusButton.setAttribute('aria-pressed', String(active))
 }
 toggle('focus', (on) => {
   focus(on)
   if (on && document.fullscreenEnabled) document.documentElement.requestFullscreen().catch(() => {})
   if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {})
 })
-document.addEventListener('fullscreenchange', () => focus(!!document.fullscreenElement))
+document.addEventListener('fullscreenchange', () => {
+  // A pending fullscreen request can finish after the renderer fails.
+  if (focusButton.hidden && document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {})
+    return
+  }
+  focus(!!document.fullscreenElement)
+})
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && immersive) focus(false)
   if (!e.metaKey && !e.altKey && !e.ctrlKey && !e.repeat) {
@@ -184,7 +192,9 @@ async function start() {
     )
   } catch (e) {
     if (run !== generation) return
+    focusButton.hidden = true
     focus(false)
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
     input.fail(e.message.includes('WebGL 2') ? e.message : 'The pond failed to load. Reload to try again.')
     console.error(e)
   }
