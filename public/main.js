@@ -57,6 +57,7 @@ toggle('night', (on) => {
   note(0.24, 0.55, true)
 })
 function focus(active) {
+  if (immersive && !active) document.querySelector('#hint').classList.remove('quiet')
   immersive = active
   document.body.classList.toggle('immersive', active)
   document.querySelector('#focus').setAttribute('aria-pressed', String(active))
@@ -183,12 +184,8 @@ async function start() {
     )
   } catch (e) {
     if (run !== generation) return
-    const hint = document.querySelector('#hint')
-    hint.classList.remove('quiet')
-    hint.textContent = e.message.includes('WebGL 2')
-      ? e.message
-      : 'The pond failed to load. Reload to try again.'
-    document.querySelector('#motion').style.display = 'none'
+    focus(false)
+    input.fail(e.message.includes('WebGL 2') ? e.message : 'The pond failed to load. Reload to try again.')
     console.error(e)
   }
 }

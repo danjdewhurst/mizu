@@ -36,16 +36,26 @@ test('Food attracts fish and disappears after a bite', () => {
 
 test('Koi rise toward food and draw in order from deep to shallow', () => {
   const p = create()
+  const idle = create()
   const deep = p.school.reduce((a, b) => (a.depth < b.depth ? a : b))
-  const start = deep.depth
+  const control = idle.school.find((fish) => fish.id === deep.id)
   p.feed(deep.x, deep.y - 230)
   for (let frame = 0; frame < 24; frame++) {
     p.step(1 / 60, 0, 0, false)
-    for (let i = 1; i < p.school.length; i++) {
-      assert.ok(p.school[i - 1].depth <= p.school[i].depth)
+    idle.step(1 / 60, 0, 0, false)
+    const vertices = p.fish.view()
+    const block = vertices.length / p.school.length
+    assert.ok(block > 0)
+    for (let i = 0; i < p.school.length; i++) {
+      const depth = p.school[i].depth
+      if (i) assert.ok(p.school[i - 1].depth <= depth)
+      // Each vertex contains position, texture coordinates and depth.
+      for (let j = i * block + 4; j < (i + 1) * block; j += 5) {
+        assert.equal(vertices[j], Math.fround(depth))
+      }
     }
   }
-  assert.ok(deep.depth > start + 0.1)
+  assert.ok(deep.depth > control.depth + 0.1)
   assert.ok(p.school.every((fish) => fish.depth > 0 && fish.depth <= 1))
 })
 

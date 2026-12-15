@@ -72,6 +72,9 @@ float branches(vec2 n,vec2 s,float t){
   vec2 q=uv.y<.36?top:bottom;
   float mask=uv.y<.36?(1.-smoothstep(.18,.36,uv.y))*(1.-smoothstep(.45,.7,top.x))
                      :smoothstep(.55,.84,uv.y)*smoothstep(.5,.75,bottom.x);
+  // Fade before a strong tilt or wave stretches the outermost texel.
+  vec2 margin=min(q,1.-q);
+  mask*=smoothstep(0.,.025,min(margin.x,margin.y));
   if(mask==0.) return 0.;
   float leaves=textureLod(canopy,q,.6).g;
   float sky=textureLod(canopy,q,5.).g;

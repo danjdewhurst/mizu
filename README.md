@@ -18,6 +18,8 @@ On a phone, hold the device at a comfortable angle and tap **Enable motion**. Gr
 
 The three buttons at the top control sound, moonlight and immersive view. With sound on, tilt changes the notes and stereo position. In moonlight, the fish leave luminous trails.
 
+Gesture tips fade after you interact with the pond. Enter and exit immersive view to see them again.
+
 ## How it works
 
 The pond runs in a browser with WebGL 2. The app processes sensor data on the device and synthesizes sound with Web Audio. All artwork and fonts ship with the app.

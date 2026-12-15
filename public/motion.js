@@ -37,7 +37,7 @@ export function sensor(shake) {
       if (input.mode === 'motion') showHint(guide, true)
     }, 1300)
   }
-  const input = { x: 0, y: 0, mode: 'idle', dismissHint }
+  const input = { x: 0, y: 0, mode: 'idle', dismissHint, fail }
   let base,
     last,
     deadline,
@@ -63,10 +63,16 @@ export function sensor(shake) {
     base = last = null
     mode('idle', 'Enable motion', idle)
   }
+  function fail(message) {
+    // Invalidate any outstanding permission request before reporting the error.
+    reset()
+    button.hidden = true
+    showHint(message)
+  }
   function fallback(message) {
     reset()
     if (matchMedia('(pointer:fine)').matches) {
-      mode('mouse', 'Stop pointer tilt', pointer)
+      mode('mouse', 'Stop pointer tilt', navigator.maxTouchPoints ? message + ' · ' + pointer : pointer)
     } else {
       mode('idle', 'Try motion again', message + ' · Tap to feed or drag to ripple')
     }
