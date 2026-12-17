@@ -22,7 +22,7 @@
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
-  touch-action: pinch-zoom;
+  touch-action: none;
   overscroll-behavior: none;
 }
 body {
@@ -37,7 +37,7 @@ canvas {
   height: 100%;
   position: absolute;
   inset: 0;
-  touch-action: pinch-zoom;
+  touch-action: none;
   cursor: crosshair;
   opacity: 0;
   transition: opacity 0.42s;

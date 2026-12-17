@@ -93,6 +93,9 @@ addEventListener('keydown', (e) => {
     pond.shake()
   }
 })
+// Touch and trackpad gestures belong to the pond, so block browser zoom. Keyboard zoom still works.
+addEventListener('wheel', (e) => e.ctrlKey && e.preventDefault(), { passive: false })
+for (const type of ['gesturestart', 'gesturechange']) addEventListener(type, (e) => e.preventDefault())
 addEventListener('keyup', (e) => pressed.delete(e.code === 'KeyR' ? 'r' : e.key))
 function releaseTouches() {
   pressed.clear()
