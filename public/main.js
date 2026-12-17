@@ -93,11 +93,17 @@ addEventListener('keydown', (e) => {
     pond.shake()
   }
 })
-// Touch and trackpad gestures belong to the pond, so block browser zoom. Keyboard zoom still works.
-addEventListener('wheel', (e) => e.ctrlKey && e.preventDefault(), { passive: false })
+// A trackpad pinch sends wheel events with ctrlKey but no Control key press. Block it so the
+// view cannot zoom or pan. Ctrl+mouse wheel and keyboard zoom still change the page zoom.
+let control = false
+addEventListener('keydown', (e) => e.key === 'Control' && (control = true))
+addEventListener('keyup', (e) => e.key === 'Control' && (control = false))
+addEventListener('wheel', (e) => e.ctrlKey && !control && e.preventDefault(), { passive: false })
+// Safari sends gesture events for a pinch.
 for (const type of ['gesturestart', 'gesturechange']) addEventListener(type, (e) => e.preventDefault())
 addEventListener('keyup', (e) => pressed.delete(e.code === 'KeyR' ? 'r' : e.key))
 function releaseTouches() {
+  control = false
   pressed.clear()
   touches.clear()
 }
