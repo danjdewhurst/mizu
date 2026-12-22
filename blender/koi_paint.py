@@ -581,7 +581,7 @@ def _to_srgb(c):
 
 
 def paint(ss=2, varieties=("kohaku", "ogon", "sanke", "tancho")):
-    """Return {name: RGBA bytes} and the relief as grey bytes."""
+    """Return {name: RGBA bytes} and the relief as grey bytes, at half the atlas size."""
     size = (shape.HEIGHT * ss, shape.WIDTH * ss)
     body = Body(ss)
     sheets = [FinTexels(fin, ss) for fin, _, _ in shape.fins().values()]
@@ -593,10 +593,10 @@ def paint(ss=2, varieties=("kohaku", "ogon", "sanke", "tancho")):
     for t in sheets:
         alpha[t.px.cut] = t.alpha
         relief[t.px.cut] = t.height
-    grey = np.clip(_shrink(relief, ss) / RELIEF_RANGE + 0.5, 0, 1)
+    grey = np.clip(_shrink(relief, ss * 2) / RELIEF_RANGE + 0.5, 0, 1)
     print("relief spans", relief.min().round(5), relief.max().round(5))
     out = {"detail": np.round(grey * 255).astype(np.uint8)}
-    cover = np.round(np.clip(_shrink(alpha, ss), 0, 1) * 255).astype(np.uint8)
+    cover = np.round(np.clip(_shrink(alpha, ss * 2), 0, 1) * 255).astype(np.uint8)
     for fish in varieties:
         c = np.broadcast_to(rgb(226, 196, 122) if fish == "ogon" else rgb(228, 226, 222), (*size, 3)).astype(np.float32).copy()
         c[body.px.cut] = paint_body(body, fish)
@@ -604,6 +604,6 @@ def paint(ss=2, varieties=("kohaku", "ogon", "sanke", "tancho")):
             c[t.px.cut] = paint_fin(t, fish)
         c[eye.cut] = paint_eye(eye, fish)
         c[barbel.cut] = paint_barbel(barbel, fish)
-        c = _to_srgb(_shrink(_to_linear(np.clip(c, 0, 1)), ss))
+        c = _to_srgb(_shrink(_to_linear(np.clip(c, 0, 1)), ss * 2))
         out[fish] = np.dstack([np.round(np.clip(c, 0, 1) * 255).astype(np.uint8), cover])
     return out

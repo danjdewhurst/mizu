@@ -3,8 +3,9 @@
 Run: blender -b --factory-startup -P blender/lilies.py -- [options]
 
 With no options the script renders every cell by day and by night, then writes
-the WebP files in public/art. A draft with --cells, --modes, --view or --scale only
-leaves PNG files in blender/build/lilies. Add --pack to write the WebP files too.
+the WebP files in public/art. With --cells or --modes it renders those cells again
+and packs them with the others from blender/build/lilies. A draft with fewer
+--samples, --scale or --view leaves PNG files in blender/build/lilies-draft only.
 
 Units are centimetres. The camera looks straight down and image up is +Y.
 Blender runs the models. lilies_pack.py packs them.
@@ -539,35 +540,30 @@ def shoot(scene, key, args, modes=None):
         bpy.ops.render.render(write_still=True)
 
 
-ALL_CELLS, ALL_MODES = 'a,b,1,2,3,4,5,6,7,8,bits', 'day,night'
-
-
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--work', default=os.path.join(HERE, 'build', 'lilies'))
     ap.add_argument('--out', default=os.path.join(HERE, '..', 'public', 'art'))
-    ap.add_argument('--cells', default=ALL_CELLS)
-    ap.add_argument('--modes', default=ALL_MODES)
+    ap.add_argument('--cells', default='a,b,1,2,3,4,5,6,7,8,bits')
+    ap.add_argument('--modes', default='day,night')
     ap.add_argument('--samples', type=int, default=400)
     ap.add_argument('--scale', type=float, default=1.0)
     ap.add_argument('--threads', type=int, default=os.cpu_count())
     ap.add_argument('--view', help='Draft close-up: x,y,width in cm from the cell centre')
-    ap.add_argument('--pack', action='store_true', help='Write the WebP files after a draft as well')
     ap.add_argument('--python', default='python3', help='Python with Pillow and numpy, for the WebP files')
     args = ap.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
-    complete = (args.cells, args.modes, args.scale, args.view) == (ALL_CELLS, ALL_MODES, 1.0, None)
-    if complete or args.pack:
+    draft = args.samples < 400 or args.scale != 1 or args.view
+    if not draft:
         # Stop before the long work when a library is missing.
         subprocess.run([args.python, '-c', 'import numpy, PIL'], check=True)
     args.modes = args.modes.split(',')
-    args.work = os.path.abspath(args.work)
+    args.work = os.path.join(HERE, 'build', 'lilies-draft' if draft else 'lilies')
     os.makedirs(args.work, exist_ok=True)
     for key in args.cells.split(','):
         if key == 'bits':
             render_bits(args)
         else:
             render_cell(key, args)
-    if complete or args.pack:
+    if not draft:
         subprocess.run([args.python, os.path.join(HERE, 'lilies_pack.py'), args.work, args.out], check=True)
 
 

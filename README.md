@@ -28,6 +28,7 @@ The pond runs in a browser with WebGL 2. The app processes sensor data on the de
 - [Simulation](public/pond.js) steers the fish, animates their spines and solves the wave equation on a grid.
 - [Renderer](public/render.js) bends the koi meshes along their spines and lights them under water. It then refracts the scene, reflects the sky and draws the lilies on top.
 - [Shaders](public/shaders.js) trace sunbeams through the waves, so ripples focus light on the pond bed and on the fish.
+- [Quality](public/quality.js) lowers the detail when a device cannot keep up.
 - [Audio](public/audio.js) mixes filtered noise with notes from two pentatonic scales.
 
 ## Development

@@ -9,11 +9,11 @@ The script needs no downloaded assets. It calls the system python3 with Pillow
 to write WebP files. Pillow can keep the colour under clear texels, so the lossy
 format adds no fringe at the fin edges.
 
-The painter works at 2048 pixels. The longest koi covers about 570 pixels on
+The atlas layout uses 2048 pixels. The longest koi covers about 570 pixels on
 screen, so the files hold half of that size and save three quarters of the memory.
 
 Options after "--":
-    --draft        paint at final size without supersampling
+    --draft        paint faster with less supersampling, but still replace the files
     --mesh-only    write koi.bin and keep the textures
     --fish LIST    paint only these varieties
 """
@@ -48,8 +48,6 @@ ENV = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
 
 def encode(pixels, name, quality, alpha=80):
     path = os.path.join(ART, name)
-    h, w = pixels.shape[0] // 2, pixels.shape[1] // 2
-    pixels = pixels.reshape(h, 2, w, 2, -1).mean((1, 3)).round().astype("uint8").squeeze()
     with tempfile.NamedTemporaryFile(suffix=".raw", delete=False) as raw:
         raw.write(pixels.tobytes())
     try:

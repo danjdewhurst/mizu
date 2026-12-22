@@ -51,7 +51,7 @@ test('Koi rise toward food and draw in order from deep to shallow', () => {
   assert.ok(p.school.every((fish) => fish.depth > 0 && fish.depth <= 1))
 })
 
-test('No part of a koi breaks the surface', () => {
+test('The body and the resting fins of each koi stay under the surface', () => {
   const file = fs.readFileSync(new URL('../public/art/koi.bin', import.meta.url))
   const { bytes } = readKoi(file.buffer.slice(file.byteOffset, file.byteOffset + file.length))
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -62,7 +62,7 @@ test('No part of a koi breaks the surface', () => {
     p.step(1 / 60, 0, 0, false)
     if (frame % 12) continue
     for (const { len, roll, pitch, sunk } of p.school) {
-      // The same height as in the vertex shader.
+      // The same roll and pitch as in the vertex shader, without the beat of the fins.
       const high = mesh.reduce((top, [x, y, z]) => {
         return Math.max(top, Math.sin(roll) * y + Math.cos(roll) * z - pitch * (x - 0.32))
       }, -1)

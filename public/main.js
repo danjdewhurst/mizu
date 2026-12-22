@@ -1,6 +1,7 @@
 import { Pond, clamp } from './pond.js'
 import { renderer } from './render.js'
 import { sensor } from './motion.js'
+import { governor } from './quality.js'
 import { note, sound, ambience } from './audio.js'
 
 const canvas = document.querySelector('canvas')
@@ -12,14 +13,18 @@ const indicator = document.querySelector('#indicator')
 const input = sensor(() => pond.shake())
 const pressed = new Set()
 
-let quality = 1,
+const pace = governor()
+let drawn = 1,
+  paused = false,
   animation,
   generation = 0
 function resolution() {
   const w = canvas.clientWidth,
     h = canvas.clientHeight
+  if (!w || !h) return
+  drawn = pace.quality
   const dpr = Math.min(devicePixelRatio, 2.5, Math.sqrt(3200000 / (w * h)))
-  const scale = Math.min(dpr, Math.max(1, dpr * quality))
+  const scale = Math.min(dpr, Math.max(1, dpr * drawn))
   const width = Math.round(w * scale),
     height = Math.round(h * scale)
   if (canvas.width !== width) canvas.width = width
@@ -110,7 +115,11 @@ function releaseTouches() {
   touches.clear()
 }
 addEventListener('blur', releaseTouches)
-document.addEventListener('visibilitychange', releaseTouches)
+document.addEventListener('visibilitychange', () => {
+  releaseTouches()
+  // The gap before the next frame says nothing about speed.
+  paused = true
+})
 
 const touches = new Map()
 const coords = (e) => [(e.clientX * pond.w) / canvas.clientWidth, (e.clientY * pond.h) / canvas.clientHeight]
@@ -151,33 +160,15 @@ async function start() {
   try {
     const draw = await renderer(canvas, () => generation !== run)
     if (!draw || generation !== run) return
-    let cost = 16,
-      span = 0,
-      calm = 0,
-      patience = 1
     let last = performance.now(),
       audioTime = 0
     function frame(now) {
       if (run !== generation) return
       const elapsed = now - last
-      // A longer gap comes from a hidden tab and says nothing about speed.
-      if (elapsed > 0 && elapsed < 600) {
-        cost += (Math.min(elapsed, 95) - cost) * 0.055
-        span += elapsed
-        if (span >= 2000) {
-          span = 0
-          if (cost > 23) {
-            quality = Math.max(0.6, quality - 0.1)
-            // Wait longer before each new attempt, or the quality swings up and down.
-            patience = Math.min(32, patience * 2)
-            calm = 0
-          } else if (cost >= 17.4) calm = 0
-          else if (++calm >= patience) {
-            quality = Math.min(1, quality + 0.05)
-            calm = 0
-          }
-          resolution()
-        }
+      if (paused) paused = false
+      else {
+        pace.frame(elapsed)
+        if (drawn !== pace.quality) resolution()
       }
       const dt = clamp(elapsed / 1000, 0, 0.055)
       last = now
@@ -195,7 +186,7 @@ async function start() {
       }
       const quiet = reduced.matches && !x && !y && !raining && !pond.food.length && !touches.size
       pond.step(quiet ? dt * 0.45 : dt, x, y, dark, raining)
-      draw(pond, quality)
+      draw(pond, drawn)
       if (input.mode === 'motion' || input.mode === 'mouse') {
         indicator.setAttribute('cx', 16 + pond.nx * 7)
         indicator.setAttribute('cy', 16 + pond.ny * 7)
