@@ -53,7 +53,7 @@ function toggle(id, action) {
 toggle('sound', sound)
 toggle('night', (on) => {
   dark = on
-  pond.wave.pulse(pond.w * 0.5, pond.h * 0.5, 3, 7)
+  pond.wave.pulse(pond.w * 0.5, pond.h * 0.5, 5, 8)
   note(0.24, 0.55, true)
 })
 const focusButton = document.querySelector('#focus')
@@ -119,7 +119,7 @@ canvas.onpointerdown = (e) => {
   canvas.setPointerCapture(e.pointerId)
   const [x, y] = coords(e)
   touches.set(e.pointerId, { x, y, drag: false, start: performance.now(), rain: false })
-  pond.wave.pulse(x, y, 1.25)
+  pond.wave.pulse(x, y, 2.2)
 }
 let lastNote = 0
 canvas.onpointermove = (e) => {
@@ -130,7 +130,7 @@ canvas.onpointermove = (e) => {
   if (dist < (p.drag ? 3 : 13)) return
   const count = Math.min(20, Math.ceil(dist / 11))
   for (let i = 1; i <= count; i++)
-    pond.wave.pulse(p.x + ((x - p.x) * i) / count, p.y + ((y - p.y) * i) / count, 0.89, 3)
+    pond.wave.pulse(p.x + ((x - p.x) * i) / count, p.y + ((y - p.y) * i) / count, 1.7, 4.6)
   if (pond.t > lastNote + 0.19) {
     note(x / pond.w, 0.35)
     lastNote = pond.t
@@ -174,7 +174,7 @@ async function start() {
       for (const p of touches.values()) {
         if (!p.drag && now - p.start >= 460) {
           if (!p.rain) {
-            pond.wave.pulse(p.x, p.y, 1.75, 4)
+            pond.wave.pulse(p.x, p.y, 2.6, 5)
             note(p.x / pond.w, 0.42)
           }
           p.rain = raining = true

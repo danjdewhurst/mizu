@@ -6,7 +6,7 @@ const ease = (s, dt) => 1 - exp(-s * dt)
 const range = (lo, hi) => lo + (hi - lo) * random()
 
 // Finite difference wave equation, fixed timestep and nearly square cells.
-// The normal map drives refraction, reflected light and bioluminescence.
+// The renderer turns these heights into refraction, reflections and caustics.
 class Water {
   constructor(width, height) {
     const cell = Math.max(4.15, Math.max(width, height) / 480)
@@ -16,23 +16,30 @@ class Water {
     this.sy = this.h / height
     this.now = new Float32Array(this.w * this.h)
     this.prev = this.now.slice()
-    this.normals = new Uint8ClampedArray(this.now.length * 2).fill(128)
     this.acc = 0
   }
-  pulse(x, y, power, radius = 2.6) {
+  pulse(x, y, power, radius = 4.4) {
     const { w, h, prev } = this
+    // A wider push moves more water, so scale it to keep the same ripple.
+    power *= 9 / (radius * radius + 2)
     const cx = x * this.sx,
       cy = y * this.sy
     for (let j = Math.max(1, Math.floor(cy - radius)); j < Math.min(h - 1, cy + radius); j++) {
       for (let i = Math.max(1, Math.floor(cx - radius)); i < Math.min(w - 1, cx + radius); i++) {
         const d = ((cx - i) ** 2 + (cy - j) ** 2) / (radius * radius)
-        if (d < 1) prev[i + j * w] -= power * (1 - d) ** 2
+        if (d < 1) prev[i + j * w] -= power * (1 - d) ** 3
       }
     }
   }
-  step(dt, gradients = true) {
+  // The slope at a point, for things that float.
+  slope(x, y) {
+    const { w, h, now } = this
+    const i = clamp(Math.floor(x * this.sx), 1, w - 2) + clamp(Math.floor(y * this.sy), 1, h - 2) * w
+    return [now[i + 1] - now[i - 1], now[i + w] - now[i - w]]
+  }
+  step(dt) {
     this.acc += dt * 79
-    const { w, h, normals } = this
+    const { w, h } = this
     while (this.acc >= 1) {
       this.acc--
       const a = this.now,
@@ -46,12 +53,6 @@ class Water {
       }
       this.prev = a
       this.now = b
-    }
-    if (!gradients) return
-    const a = this.now
-    for (let i = w + 1; i < a.length - w - 1; i++) {
-      normals[2 * i] = 128 + (a[i + 1] - a[i - 1]) * 113
-      normals[2 * i + 1] = 128 + (a[i + w] - a[i - w]) * 113
     }
   }
 }
@@ -114,6 +115,10 @@ class Koi {
     this.trail = new Float32Array(30 * 3)
     this.tip = 0
     this.lastSpark = 0
+    this.effort = 0.5
+    this.roll = this.pitch = this.fold = 0
+    this.stroke = 0.3
+    this.turn = 0
     // Greater values place a koi closer to the surface.
     this.level = [0.95, 0.93, 0.75, 0.95, 0.82][i]
     this.depth = this.level
@@ -208,15 +213,30 @@ class Koi {
         : 38 + this.id * 2 + 14 * sin(t * (0.95 + this.id * 0.13) + this.id)
     const turnLimit = meal ? 3.25 : 2.38
     const desiredSpeed = speed * clamp(1 - abs(err) * 0.39, 0.2, 1) * brake
+    const before = this.pace
     this.pace += (desiredSpeed - this.pace) * ease(desiredSpeed < this.pace ? 8 : 4, dt)
-    this.phase += dt * (2.32 + this.pace * 0.015 + Math.min(abs(err), 1) * 0.62)
-    this.dir += clamp(err * 3.45, -turnLimit, turnLimit) * dt
+    // Koi beat the tail in bursts, then glide with a straight body.
+    const burst = 0.5 + 0.5 * sin(t * (0.62 + this.id * 0.07) + this.id * 1.9)
+    const push = clamp((this.pace - before) / (dt * 90 + 0.001), 0, 1)
+    const work = clamp(0.2 + 0.42 * burst + this.pace * 0.0021 + push * 0.4 + Math.min(abs(err), 1) * 0.25, 0, 1.25)
+    this.effort += (work - this.effort) * ease(2.6, dt)
+    this.phase += dt * (1.7 + this.pace * 0.021 + this.effort * 1.5)
+    const turn = clamp(err * 3.45, -turnLimit, turnLimit)
+    this.dir += turn * dt
+    this.turn += (turn - this.turn) * ease(3.5, dt)
+    // Bank into a turn. Paddle with open fins when slow and fold them at speed.
+    this.roll = clamp(this.turn * 0.24, -0.5, 0.5) + 0.05 * sin(t * 0.7 + this.id * 2)
+    const slow = clamp(1.25 - this.pace / 95, 0, 1)
+    this.fold += (clamp(0.62 - slow * 0.75, -0.1, 0.55) - this.fold) * ease(2.2, dt)
+    this.stroke += (0.12 + 0.36 * slow + 0.12 * Math.min(1, abs(this.turn)) - this.stroke) * ease(3, dt)
     const dx = cos(this.dir) * this.pace * dt,
       dy = sin(this.dir) * this.pace * dt
     this.x += dx * clamp(((dx < 0 ? this.x : w - this.x) - 12) / 50, 0, 1)
     this.y += dy * clamp(((dy < 0 ? this.y : h - this.y) - 12) / 50, 0, 1)
     const level = meal ? 1 : this.level + 0.05 * sin(t * 0.85 + this.id * 2.3)
-    this.depth += (level - this.depth) * ease(2, dt)
+    const rise = (level - this.depth) * ease(2, dt)
+    this.depth += rise
+    this.pitch += (clamp((rise / (dt + 0.001)) * 0.9, -0.2, 0.2) - this.pitch) * ease(3, dt)
     const follow = exp(-dt * (23 + this.pace * 0.078))
     this.bones[0] = this.dir
     for (let j = 1; j <= joints; j++) {
@@ -226,83 +246,102 @@ class Koi {
     }
     if (t > this.ring) {
       this.ring = t + range(2.3, 4.9)
-      wave.pulse(this.x, this.y, range(0.79, 1.38))
+      wave.pulse(this.x, this.y, range(0.5, 0.95))
     }
     if (this.tail[0] && cos(this.phase) > 0.7)
       wave.pulse(this.tail[0], this.tail[1], dt * (2.3 + this.pace * 0.026))
     if (this.pace > 95 && t > (this.wake ?? 0)) {
       this.wake = t + 0.15
-      wave.pulse(this.x - 38 * hx, this.y - 38 * hy, 0.14 + this.pace * 0.00066, 2.8)
+      wave.pulse(this.x - 38 * hx, this.y - 38 * hy, 0.14 + this.pace * 0.00066, 5)
     }
   }
+  // Write the curve of the spine, one texel per joint: x, y and direction.
   body(world) {
-    const { fish, nx, ny } = world
-    const { len, skin, phase, depth } = this
-    let x = this.x + nx * 14,
-      y = this.y + ny * 14
-    x += cos(this.dir) * len * 0.061
-    y += sin(this.dir) * len * 0.061
-    const z = depth
-    let lx,
-      ly,
-      rx,
-      ry,
-      prior = this.dir
-    const u = (skin + 0.006) / 4,
-      end = (skin + 0.994) / 4
+    const { spines, nx, ny } = world
+    const { len, phase, effort } = this
+    const swing = 0.3 + 0.7 * effort
+    let x = this.x + cos(this.dir) * len * 0.061,
+      y = this.y + sin(this.dir) * len * 0.061,
+      prior = this.dir,
+      k = this.id * (joints + 1) * 4
+    // The back of a koi needs water above it, so a larger fish swims a little deeper.
+    this.sunk = 20 + len * 0.11 + (1 - this.depth) * 300
     for (let i = 0; i <= joints; i++) {
       const v = i / joints
-      const flex = 0.04 + 0.82 * v * v
-      const desired = this.bones[i] + sin(phase - v * 6.5) * flex + sin(phase * 0.47 - v * 3.4) * v * 0.25
-      const a = prior + clamp(desired - prior, -0.119, 0.119)
+      // The wave grows towards the tail and the head answers it slightly.
+      const flex = 0.05 * (1 - v) + 0.6 * v ** 1.8
+      const wave = sin(phase - v * 5.4) * flex * swing + sin(phase * 0.47 - v * 3.4) * v * 0.12
+      // The skull and gills stay rigid. The spine bends behind them.
+      const limit = 0.006 + 0.1 * clamp((v - 0.16) / 0.3, 0, 1)
+      const a = prior + clamp(this.bones[i] + wave - prior, -limit, limit)
       prior = a
-      const dx = cos(a),
-        dy = sin(a)
       if (i) {
-        x -= (dx * len) / joints
-        y -= (dy * len) / joints
+        x -= (cos(a) * len) / joints
+        y -= (sin(a) * len) / joints
       }
-      const flare = exp(-((v - 0.3) ** 2) / 0.009) * sin(phase * 1.26) * 0.09
-      const r = len * (0.148 + flare * 0.13)
-      const x1 = x - dy * r,
-        y1 = y + dx * r,
-        x2 = x + dy * r,
-        y2 = y - dx * r
-      if (i) {
-        const prev = (i - 1) / joints
-        fish.vertex(lx, ly, u, prev, z)
-        fish.vertex(rx, ry, end, prev, z)
-        fish.vertex(x1, y1, u, v, z)
-        fish.vertex(x1, y1, u, v, z)
-        fish.vertex(rx, ry, end, prev, z)
-        fish.vertex(x2, y2, end, v, z)
-      }
-      lx = x1
-      ly = y1
-      rx = x2
-      ry = y2
+      spines[k++] = x
+      spines[k++] = y
+      spines[k++] = a
+      spines[k++] = 0
       if (i === joints - 5) {
-        this.tail[0] = x
-        this.tail[1] = y
+        this.tail[0] = x + nx * this.sunk * 0.13
+        this.tail[1] = y + ny * this.sunk * 0.13
       }
     }
   }
 }
 
 const layout = [
-  [0.34, 0.38, 1.19, 505, 0, -2.38],
-  [0.57, 0.3, 2.43, 490, 1, 1.47],
-  [0.265, 0.645, 0.34, 363, 2, 1.72],
-  [0.57, 0.575, -0.32, 538, 0, 0.81],
-  [0.77, 0.49, -1.74, 419, 3, 1.74],
+  [0.34, 0.38, 1.19, 432, 0, -2.38],
+  [0.57, 0.3, 2.43, 420, 1, 1.47],
+  [0.265, 0.645, 0.34, 336, 2, 1.72],
+  [0.57, 0.575, -0.32, 462, 0, 0.81],
+  [0.77, 0.49, -1.74, 372, 3, 1.74],
 ]
 const portrait = [
-  [0.38, 0.29, 1.31, 477, 0, -1.56],
-  [0.65, 0.435, 1.87, 480, 1, 1.29],
-  [0.28, 0.51, 0.95, 366, 2, 1.48],
-  [0.45, 0.685, -0.76, 467, 0, -0.65],
-  [0.765, 0.61, -1.28, 370, 3, 1.81],
+  [0.38, 0.29, 1.31, 410, 0, -1.56],
+  [0.65, 0.435, 1.87, 412, 1, 1.29],
+  [0.28, 0.51, 0.95, 330, 2, 1.48],
+  [0.45, 0.685, -0.76, 404, 0, -0.65],
+  [0.765, 0.61, -1.28, 344, 3, 1.81],
 ]
+
+// The lily sheet has two large groups on top and eight small cells below, four to a row.
+// Each entry places a cell: across, down, cell, width in pond units and rotation.
+// Small rotations keep the rendered sunlight believable. Later entries lie on top.
+const pads = {
+  wide: [
+    [0.19, 0.035, 5, 250, 0.3],
+    [0.018, 0.555, 3, 262, 0.2],
+    [0.062, 0.262, 0, 500, 0.06],
+    [0.175, 0.93, 4, 256, -0.2],
+    [-0.012, 0.8, 7, 262, 0.1],
+    [0.072, 0.945, 2, 280, -0.1],
+    [0.838, 0.028, 8, 236, 0.2],
+    [0.955, 0.075, 6, 270, 0.12],
+    [0.992, 0.262, 2, 276, 0.35],
+    [0.905, 0.212, 5, 236, -0.25],
+    [0.99, 0.485, 4, 262, 0.3],
+    [0.948, 0.35, 9, 290, 0.1],
+    [0.79, 0.985, 3, 256, 0.4],
+    [0.938, 0.775, 1, 520, -0.05],
+  ],
+  tall: [
+    [0.0, 0.335, 3, 262, 0.2],
+    [0.1, 0.17, 0, 440, 0.06],
+    [1.0, 0.36, 4, 240, 0.3],
+    [0.95, 0.262, 2, 272, 0.35],
+    [1.0, 0.185, 6, 240, 0.12],
+    [-0.02, 0.6, 7, 250, 0.1],
+    [0.2, 0.985, 4, 240, -0.2],
+    [0.02, 0.945, 2, 280, -0.1],
+    [1.02, 0.69, 5, 240, -0.25],
+    [0.955, 0.318, 9, 270, 0.1],
+    [0.64, 1.0, 8, 226, 0.2],
+    [0.87, 0.865, 1, 450, -0.05],
+  ],
+}
+const cell = (i) => (i < 2 ? [i / 2, 0, 0.5] : [((i - 2) % 4) / 4, i < 6 ? 0.5 : 0.75, 0.25])
 
 export class Pond {
   constructor(note) {
@@ -315,9 +354,10 @@ export class Pond {
     this.food = []
     this.petals = []
     this.fireflies = []
-    this.fish = new Vertices(joints * 5 * 6 * 5)
-    this.leaves = new Vertices(1500)
-    this.points = new Vertices(4200)
+    this.spines = new Float32Array(5 * (joints + 1) * 4)
+    this.leaves = new Vertices(14 * 2 * 6 * 5)
+    this.points = new Vertices(3000)
+    this.trails = new Vertices(5 * 30 * 6)
     for (let i = 0; i < 105; i++) this.fireflies.push([random(), random(), range(0, tau), range(0, 1)])
   }
   resize(w, h) {
@@ -348,15 +388,18 @@ export class Pond {
         this.wave.pulse(w * 0.725, h * 0.29, 1.55)
         this.wave.pulse(w * 0.48, h * 0.67, 1.4)
       }
-      this.wave.step(1 / 79, false)
+      this.wave.step(1 / 79)
     }
   }
   petal(fall) {
+    // Cells 0 to 4 are petals. Now and then a leaf comes down instead.
+    const kind = random() < 0.1 ? (random() < 0.6 ? 5 : 6) : Math.floor(random() * 5)
     this.petals.push({
       x: random() * this.w,
       y: random() * this.h,
       a: random() * tau,
-      size: range(15, 28),
+      kind,
+      size: kind > 4 ? range(44, 58) : range(22, 32),
       vx: 0,
       vy: 0,
       alt: fall ? range(70, 440) : 0,
@@ -392,38 +435,25 @@ export class Pond {
     if (this.food.length > 66) this.food.splice(0, 6)
     this.bubbles(x, y, 7)
     this.note(x / this.w, 0.78)
-    this.wave.pulse(x, y, 2.45, 3.5)
+    this.wave.pulse(x, y, 4.2, 5)
   }
   plants() {
-    const { w, h, t, flowX: nx, flowY: ny, leaves } = this
-    const vertical = h > w
-    const pads = vertical
-      ? [
-          [0.09, 0.185, 306, 2, 0.23],
-          [1.03, 0.287, 286, 1, 0.3],
-          [0.025, 0.98, 325, 1, -0.7],
-          [0.919, 0.84, 314, 0, 0.61],
-          [-0.08, 0.62, 266, 3, -0.5],
-        ]
-      : [
-          [0.002, 0.87, 420, 1, 0.37],
-          [0.063, 0.31, 410, 2, 0.18],
-          [1, 0.273, 403, 1, 0.15],
-          [1.012, 0.65, 476, 3, 0.38],
-          [0.963, 0.792, 453, 0, 0.62],
-        ]
-    for (const shade of [true, false]) {
-      for (const [u, v, d, skin, r] of pads) {
-        const a = r + sin(t * 0.34 + v * 5) * 0.029 + ny * 0.053
-        const x = u * w + sin(t * 0.51 + v * 6) * 4 + nx * 28 + (shade ? 8 : 0)
-        const y = v * h + cos(t * 0.49 + v * 4) * 5 + ny * 28 + (shade ? 16 : 0)
+    const { w, h, t, flowX: nx, flowY: ny, leaves, wave } = this
+    for (const [u, v, i, d, r] of h > w ? pads.tall : pads.wide) {
+      const [left, top, side] = cell(i)
+      const [sx, sy] = wave.slope(clamp(u * w, 20, w - 20), clamp(v * h, 20, h - 20))
+      const a = r + sin(t * 0.34 + v * 5 + u) * 0.024 + (ny + nx) * 0.03
+      const x = u * w + sin(t * 0.51 + v * 6) * 4 + nx * 24 - sx * 3
+      const y = v * h + cos(t * 0.49 + v * 4 + u * 3) * 4 + ny * 24 - sy * 3
+      for (const shade of [true, false]) {
+        const k = shade ? d * 1.03 : d
         const vert = (s, b) => [
-          x + ((s - 0.5) * cos(a) - (b - 0.5) * sin(a)) * d,
-          y + ((s - 0.5) * sin(a) + (b - 0.5) * cos(a)) * d,
-          ((skin % 2) + 0.006 + s * 0.988) / 2,
-          (Math.floor(skin / 2) + 0.006 + b * 0.988) / 2,
+          x + ((s - 0.5) * cos(a) - (b - 0.5) * sin(a)) * k + (shade ? 5 : 0),
+          y + ((s - 0.5) * sin(a) + (b - 0.5) * cos(a)) * k + (shade ? 7 : 0),
+          left + (0.002 + s * 0.996) * side,
+          top + (0.002 + b * 0.996) * side,
         ]
-        leaves.quad(vert(0, 0), vert(1, 0), vert(0, 1), vert(1, 1), shade ? -0.52 : 1)
+        leaves.quad(vert(0, 0), vert(1, 0), vert(0, 1), vert(1, 1), shade ? -0.5 : 1)
       }
     }
   }
@@ -439,14 +469,14 @@ export class Pond {
       const fade = 1 - b.age / b.life
       b.x += (b.dx * fade + nx * 70) * dt
       b.y += (b.dy * fade + ny * 70 - 15) * dt
-      points.point(b.x, b.y, b.size * (1.15 - 0.47 * fade), 3, 0, Math.min(1, fade * 3))
+      points.point(b.x, b.y, b.size * (1.15 - 0.47 * fade), 8, 0, Math.min(1, fade * 3))
     }
     this.drops += this.rain * dt * 57
     while (this.drops >= 1) {
       this.drops--
       const x = range(0, w),
         y = range(0, h)
-      wave.pulse(x, y, range(0.48, 1.03), range(1.9, 2.45))
+      wave.pulse(x, y, range(1.4, 2.8), range(2.8, 3.8))
       this.bubbles(x, y, 1)
     }
     for (const p of this.petals) {
@@ -457,34 +487,31 @@ export class Pond {
         if (!p.alt) wave.pulse(p.x, p.y, 0.84)
       }
       p.fade -= dt
-      const i =
-        2 *
-        (clamp(Math.floor(p.y * wave.sy), 0, wave.h - 1) * wave.w +
-          clamp(Math.floor(p.x * wave.sx), 0, wave.w - 1))
-      const push = (k) => ((wave.normals[k] ?? 128) - 128) * 2.85
-      p.vx += (nx * 225 + 6 + sin(t * 0.75 + p.y * 0.018) * 9 - push(i) - p.vx) * ease(2.5, dt)
-      p.vy += (ny * 225 + cos(t * 0.69 + p.x * 0.012) * 9 - push(i + 1) - p.vy) * ease(2.5, dt)
+      const [sx, sy] = wave.slope(p.x, p.y)
+      p.vx += (nx * 225 + 6 + sin(t * 0.75 + p.y * 0.018) * 9 - clamp(sx * 322, -360, 360) - p.vx) * ease(2.5, dt)
+      p.vy += (ny * 225 + cos(t * 0.69 + p.x * 0.012) * 9 - clamp(sy * 322, -360, 360) - p.vy) * ease(2.5, dt)
       p.x = (p.x + p.vx * dt + w + 28) % (w + 28)
       p.y = (p.y + p.vy * dt + h + 28) % (h + 28)
       p.a += dt * (0.18 + sin(t + p.x * 0.03) * 0.41 + nx + 0.6 * ny)
-      points.point(p.x, p.y - p.alt, p.size * (1 + p.alt * 0.002), 0, p.a, clamp(p.fade, 0, 1))
+      points.point(p.x, p.y - p.alt, p.size * (1 + p.alt * 0.002), p.kind, p.a, clamp(p.fade, 0, 1))
     }
     this.petals = this.petals.filter((p) => p.fade > 0)
     this.food = this.food.filter((p) => t - p.born < 12)
     for (const p of this.food) {
       p.x = clamp(p.x + dt * (nx * 115 + cos(p.a) * 6), 16, w - 16)
       p.y = clamp(p.y + dt * (ny * 115 + sin(p.a) * 6), 16, h - 16)
-      points.point(p.x, p.y, 13, 1, 0, clamp(12 - t + p.born, 0, 1))
+      points.point(p.x, p.y, 17, 7, p.a, clamp(12 - t + p.born, 0, 1))
     }
     for (const [x, y, a, r] of this.fireflies) {
       const glint = (0.5 + 0.5 * sin(t * (0.54 + r) + a * 8)) ** 3
       points.point(
         w * x + cos(t * 0.47 + a) * 33 + nx * 55,
         h * y + sin(t * 0.55 + a * 4) * 35 + ny * 55,
-        (8 + 24 * r) * (1 + night * 0.75),
-        2,
+        (5 + 7 * r) * (1 + night * 1.7),
+        11,
         r,
-        glint * (0.68 + night * 0.58),
+        // A few motes catch the sun. More fireflies come out at night.
+        glint * (0.28 * (1 - night) + night * 0.95) * (r > 0.45 * night ? 1 : 0),
       )
     }
   }
@@ -516,7 +543,7 @@ export class Pond {
   }
   step(dt, x, y, dark, rain = false) {
     this.t += dt
-    this.fish.length = this.leaves.length = this.points.length = 0
+    this.leaves.length = this.points.length = this.trails.length = 0
     // A fast cue for the hand and a slower underdamped surface for the water.
     this.nx += (x - this.nx) * ease(12, dt)
     this.ny += (y - this.ny) * ease(12, dt)
@@ -574,13 +601,13 @@ export class Pond {
         for (let i = 0; i < f.trail.length; i += 3) {
           const life = 1 - (this.t - f.trail[i + 2]) * 0.78
           if (life > 0 && f.trail[i + 2]) {
-            this.points.point(
+            this.trails.point(
               f.trail[i] + (1 - life) * this.flowX * 60,
               f.trail[i + 1] + (1 - life) * this.flowY * 60,
-              11 + life * (i % 2 ? 36 : 19),
-              4,
+              7 + life * (i % 2 ? 20 : 11),
               0,
-              life * this.night * 0.77,
+              0,
+              life * this.night * 0.7,
             )
           }
         }

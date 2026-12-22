@@ -2,7 +2,7 @@
 
 [Open the pond](https://mizu.ddewhurst.com) and tilt your phone to guide five koi. Tap the water to feed them, drag a finger across the surface to make waves, or hold still on the water to bring in rain.
 
-[![Five koi swim beneath ripples between flowering water lilies](docs/pond.jpg)](https://mizu.ddewhurst.com)
+[![Five koi swim over a stone pond bed between flowering water lilies](docs/pond.jpg)](https://mizu.ddewhurst.com)
 
 ## Controls
 
@@ -22,11 +22,12 @@ Gesture tips fade after you interact with the pond. Enter and exit immersive vie
 
 ## How it works
 
-The pond runs in a browser with WebGL 2. The app processes sensor data on the device and synthesizes sound with Web Audio. All artwork and fonts ship with the app.
+The pond runs in a browser with WebGL 2. The app processes sensor data on the device and synthesizes sound with Web Audio. All artwork and fonts ship with the app. Blender builds every fish, stone, leaf and flower from the scripts in [`blender/`](blender).
 
 - [Motion](public/motion.js) reads acceleration with gravity, accounts for screen rotation and calibrates the neutral angle.
 - [Simulation](public/pond.js) steers the fish, animates their spines and solves the wave equation on a grid.
-- [Renderer](public/render.js) refracts the underwater scene through the wave surface, then draws lily pads, petals and droplets.
+- [Renderer](public/render.js) bends the koi meshes along their spines and lights them under water. It then refracts the scene, reflects the sky and draws the lilies on top.
+- [Shaders](public/shaders.js) trace sunbeams through the waves, so ripples focus light on the pond bed and on the fish.
 - [Audio](public/audio.js) mixes filtered noise with notes from two pentatonic scales.
 
 ## Development
@@ -40,6 +41,24 @@ npm run dev
 ```
 
 The development command downloads Wrangler on first use. Any static web server can also serve `public/`. Use HTTPS to test motion on a phone. The benchmark uses seeded simulation inputs and excludes browser graphics work.
+
+## Artwork
+
+Blender 5.2 builds the artwork without a graphics card or downloaded models. Each script writes to `public/art/`. The system `python3` needs Pillow and NumPy.
+
+```sh
+blender -b --factory-startup -P blender/bed.py
+blender -b --factory-startup -P blender/sky.py
+blender -b --factory-startup -P blender/koi.py
+blender -b --factory-startup -P blender/lilies.py
+```
+
+| Script | Result |
+| --- | --- |
+| [bed.py](blender/bed.py) | Drops about 3,000 stones with rigid body physics, then renders their colour, sunlight and depth |
+| [sky.py](blender/sky.py) | Renders the clouds and the maple canopy that the water reflects |
+| [koi.py](blender/koi.py) | Models a koi, paints four varieties and exports the mesh |
+| [lilies.py](blender/lilies.py) | Renders water lilies by day and by moonlight, petals, leaves and food |
 
 ## Cloudflare
 
