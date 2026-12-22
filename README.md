@@ -47,10 +47,10 @@ The development command downloads Wrangler on first use. Any static web server c
 Blender 5.2 builds the artwork without a graphics card or downloaded models. Each script writes to `public/art/`. The system `python3` needs Pillow and NumPy.
 
 ```sh
-blender -b --factory-startup -P blender/bed.py
-blender -b --factory-startup -P blender/sky.py
-blender -b --factory-startup -P blender/koi.py
-blender -b --factory-startup -P blender/lilies.py
+blender -b --factory-startup --python-exit-code 1 -P blender/bed.py
+blender -b --factory-startup --python-exit-code 1 -P blender/sky.py
+blender -b --factory-startup --python-exit-code 1 -P blender/koi.py
+blender -b --factory-startup --python-exit-code 1 -P blender/lilies.py
 ```
 
 | Script | Result |

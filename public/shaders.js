@@ -20,6 +20,11 @@ void main(){
 const target = `
 vec2 flip(vec2 v){return vec2(v.x,1.-v.y);}
 `
+// Colour files hold colour times coverage, so mipmaps cannot bleed past an edge. Undo that
+// before the light goes on.
+const cutout = `
+vec4 whole(vec4 c){return vec4(min(c.rgb/max(c.a,.004),1.),c.a);}
+`
 const water = `
 // The sun stands at the upper left. Its rays bend towards the vertical under water.
 const vec3 sunRay=vec3(-.311,-.342,.887);
@@ -244,6 +249,7 @@ export const koiFragment =
   head +
   target +
   water +
+  cutout +
   `
 uniform sampler2D art, relief, beams, mask;
 uniform float metal, raise;
@@ -252,14 +258,15 @@ in vec3 place, facing;
 in float open, fin;
 out vec4 color;
 void main(){
-  vec4 skin=texture(art,uv);
+  vec4 skin=whole(texture(art,uv));
+  skin.rgb=pow(skin.rgb,vec3(2.2));
   vec3 n=normalize(facing);
   vec3 dx=dFdx(place),dy=dFdy(place);
   if(fin>.5&&n.z<0.) n=-n;
   // Raise the scales from the height map.
   vec2 ux=dFdx(uv),uy=dFdy(uv);
-  float h=texture(relief,uv).r;
-  vec2 rise=vec2(texture(relief,uv+ux).r,texture(relief,uv+uy).r)-h;
+  float h=textureGrad(relief,uv,ux,uy).r;
+  vec2 rise=vec2(textureGrad(relief,uv+ux,ux,uy).r,textureGrad(relief,uv+uy,ux,uy).r)-h;
   rise*=raise;
   vec3 r1=cross(dy,n),r2=cross(n,dx);
   float det=dot(dx,r1);
@@ -304,7 +311,6 @@ void main(){
   vec2 p=uv*size;
   vec2 s=slopeAt(swellMap,uv);
   // Shallow things shift less than the floor when the surface bends the view.
-  vec2 near=texture(mask,flip(uv)).rg;
   float deep=mix(300.,KOI_DEPTH,smoothstep(0.,.6,textureLod(mask,flip(uv),2.5).g));
   vec2 bent=uv+s*deep*.36/size;
   bent=1.-abs(1.-abs(bent));
@@ -337,6 +343,7 @@ void main(){
   vec3 dark=air*vec3(.035,.06,.115)+vec3(.62,.8,1.)*(8.5*moon+1.*exp(-disc*.95)+.14*exp(-disc*.22))*mix(.3,1.,gap)*(1.-.75*rain);
   float glance=1.+dot(up-view,up-view)*2.;
   float mirror=(.036+.34*pow(clamp(length(view-s)*.92,0.,1.),4.))*glance;
+  mirror=min(mirror,1.);
   vec3 above=mix(day,dark,night);
   float bank=textureLod(mask,flip(uv),3.2).r;
   vec3 col=below*(1.-mirror)+above*mirror*(1.-.5*bank);
@@ -362,6 +369,7 @@ void main(){
 }`
 export const lilyFragment =
   head +
+  cutout +
   `
 uniform sampler2D art, dusk;
 uniform float ready;
@@ -373,8 +381,8 @@ void main(){
     color=vec4(.004,.014,.012,-z*textureLod(art,uv,3.5).a);
     return;
   }
-  vec4 day=texture(art,uv);
-  vec3 moon=mix(day.rgb*day.rgb*vec3(.3,.42,.62),texture(dusk,uv).rgb,ready);
+  vec4 day=whole(texture(art,uv));
+  vec3 moon=mix(day.rgb*day.rgb*vec3(.3,.42,.62),whole(texture(dusk,uv)).rgb,ready);
   vec3 c=mix(day.rgb,day.rgb*vec3(.72,.78,.82),rain);
   color=vec4(mix(c,moon,night),day.a);
 }`
@@ -392,13 +400,14 @@ void main(){
 }`
 export const pointFragment =
   head +
+  cutout +
   `
 uniform sampler2D art;
 in vec4 info;
 out vec4 color;
 vec4 bit(vec2 v,float lod){
   v=clamp(v*.5+.5,.01,.99);
-  return textureLod(art,(v+vec2(mod(info.x,4.),floor(info.x/4.)))*vec2(.25,.5),lod);
+  return whole(textureLod(art,(v+vec2(mod(info.x,4.),floor(info.x/4.)))*vec2(.25,.5),lod));
 }
 void main(){
   vec2 v=gl_PointCoord*2.-1.;

@@ -20,8 +20,10 @@ function resolution() {
     h = canvas.clientHeight
   const dpr = Math.min(devicePixelRatio, 2.5, Math.sqrt(3200000 / (w * h)))
   const scale = Math.min(dpr, Math.max(1, dpr * quality))
-  canvas.width = Math.round(w * scale)
-  canvas.height = Math.round(h * scale)
+  const width = Math.round(w * scale),
+    height = Math.round(h * scale)
+  if (canvas.width !== width) canvas.width = width
+  if (canvas.height !== height) canvas.height = height
 }
 function resize() {
   const w = canvas.clientWidth,
@@ -53,7 +55,7 @@ function toggle(id, action) {
 toggle('sound', sound)
 toggle('night', (on) => {
   dark = on
-  pond.wave.pulse(pond.w * 0.5, pond.h * 0.5, 5, 8)
+  pond.wave.pulse(pond.w * 0.5, pond.h * 0.5, 14, 8)
   note(0.24, 0.55, true)
 })
 const focusButton = document.querySelector('#focus')
@@ -147,23 +149,34 @@ canvas.onlostpointercapture = canvas.onpointercancel = (e) => touches.delete(e.p
 async function start() {
   const run = ++generation
   try {
-    const draw = await renderer(canvas)
-    if (generation !== run) return
+    const draw = await renderer(canvas, () => generation !== run)
+    if (!draw || generation !== run) return
     let cost = 16,
-      samples = 0
+      span = 0,
+      calm = 0,
+      patience = 1
     let last = performance.now(),
       audioTime = 0
     function frame(now) {
       if (run !== generation) return
       const elapsed = now - last
-      if (elapsed > 0 && elapsed < 95) {
-        cost += (elapsed - cost) * 0.055
-        if (++samples >= 120) {
-          const previous = quality
-          if (cost > 23) quality = Math.max(0.6, quality - 0.1)
-          else if (cost < 17.4) quality = Math.min(1, quality + 0.05)
-          if (previous !== quality && devicePixelRatio > 1) resolution()
-          samples = 0
+      // A longer gap comes from a hidden tab and says nothing about speed.
+      if (elapsed > 0 && elapsed < 600) {
+        cost += (Math.min(elapsed, 95) - cost) * 0.055
+        span += elapsed
+        if (span >= 2000) {
+          span = 0
+          if (cost > 23) {
+            quality = Math.max(0.6, quality - 0.1)
+            // Wait longer before each new attempt, or the quality swings up and down.
+            patience = Math.min(32, patience * 2)
+            calm = 0
+          } else if (cost >= 17.4) calm = 0
+          else if (++calm >= patience) {
+            quality = Math.min(1, quality + 0.05)
+            calm = 0
+          }
+          resolution()
         }
       }
       const dt = clamp(elapsed / 1000, 0, 0.055)
@@ -182,7 +195,7 @@ async function start() {
       }
       const quiet = reduced.matches && !x && !y && !raining && !pond.food.length && !touches.size
       pond.step(quiet ? dt * 0.45 : dt, x, y, dark, raining)
-      draw(pond)
+      draw(pond, quality)
       if (input.mode === 'motion' || input.mode === 'mouse') {
         indicator.setAttribute('cx', 16 + pond.nx * 7)
         indicator.setAttribute('cy', 16 + pond.ny * 7)
@@ -200,7 +213,8 @@ async function start() {
       }),
     )
   } catch (e) {
-    if (run !== generation) return
+    // The browser restores a lost context later and then starts the pond again.
+    if (run !== generation || canvas.getContext('webgl2')?.isContextLost()) return
     focusButton.hidden = true
     focus(false)
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {})

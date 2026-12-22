@@ -53,4 +53,7 @@ test('A positive turn raises the tip of each paired fin', () => {
 
 test('A damaged mesh reports an error', () => {
   assert.throws(() => readKoi(new ArrayBuffer(64)), /damaged/)
+  const changed = data.slice(0)
+  new Uint32Array(changed, 0, 4)[3] = 9
+  assert.throws(() => readKoi(changed), /damaged/)
 })

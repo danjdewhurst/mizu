@@ -1,7 +1,8 @@
 // Read the mesh that blender/koi.py exports. The body comes first, then the fins.
 export function readKoi(data) {
   const [magic, vertices, indices, parts] = new Uint32Array(data, 0, 4)
-  if (magic !== 0x31494f4b) throw Error('The koi mesh is damaged')
+  // The shader has room for the body and seven fins.
+  if (magic !== 0x31494f4b || parts !== 8) throw Error('The koi mesh is damaged')
   const pivots = new Float32Array(data, 16, parts * 6)
   const start = 16 + pivots.byteLength
   const bytes = new Uint8Array(data, start, vertices * 16)

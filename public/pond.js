@@ -96,7 +96,9 @@ class Vertices {
   }
 }
 
-const joints = 42
+// The renderer sizes its spine texture from these.
+export const joints = 42
+export const shoal = 5
 class Koi {
   constructor(i, [u, v, heading, len, skin, curve], w, h) {
     this.id = i
@@ -145,7 +147,7 @@ class Koi {
         this.next = 0
       }
     } else if (drive > 0.07) {
-      const a = (this.id * tau) / 5 + t * 0.27
+      const a = (this.id * tau) / shoal + t * 0.27
       const rx = Math.min(w * 0.235, 285),
         ry = Math.min(h * 0.235, 285)
       gx = w * 0.5 + nx * (w * 0.5 - rx - 80) + cos(a) * rx
@@ -224,8 +226,9 @@ class Koi {
     const turn = clamp(err * 3.45, -turnLimit, turnLimit)
     this.dir += turn * dt
     this.turn += (turn - this.turn) * ease(3.5, dt)
-    // Bank into a turn. Paddle with open fins when slow and fold them at speed.
-    this.roll = clamp(this.turn * 0.24, -0.5, 0.5) + 0.05 * sin(t * 0.7 + this.id * 2)
+    // Bank into a turn: a right turn lowers the right side, which is a negative roll.
+    // Paddle with open fins when slow and fold them at speed.
+    this.roll = clamp(this.turn * -0.24, -0.5, 0.5) + 0.05 * sin(t * 0.7 + this.id * 2)
     const slow = clamp(1.25 - this.pace / 95, 0, 1)
     this.fold += (clamp(0.62 - slow * 0.75, -0.1, 0.55) - this.fold) * ease(2.2, dt)
     this.stroke += (0.12 + 0.36 * slow + 0.12 * Math.min(1, abs(this.turn)) - this.stroke) * ease(3, dt)
@@ -237,6 +240,8 @@ class Koi {
     const rise = (level - this.depth) * ease(2, dt)
     this.depth += rise
     this.pitch += (clamp((rise / (dt + 0.001)) * 0.9, -0.2, 0.2) - this.pitch) * ease(3, dt)
+    // The back of a koi needs water above it, so a larger fish swims a little deeper.
+    this.sunk = 20 + this.len * 0.11 + (1 - this.depth) * 300
     const follow = exp(-dt * (23 + this.pace * 0.078))
     this.bones[0] = this.dir
     for (let j = 1; j <= joints; j++) {
@@ -264,8 +269,6 @@ class Koi {
       y = this.y + sin(this.dir) * len * 0.061,
       prior = this.dir,
       k = this.id * (joints + 1) * 4
-    // The back of a koi needs water above it, so a larger fish swims a little deeper.
-    this.sunk = 20 + len * 0.11 + (1 - this.depth) * 300
     for (let i = 0; i <= joints; i++) {
       const v = i / joints
       // The wave grows towards the tail and the head answers it slightly.
@@ -354,10 +357,10 @@ export class Pond {
     this.food = []
     this.petals = []
     this.fireflies = []
-    this.spines = new Float32Array(5 * (joints + 1) * 4)
+    this.spines = new Float32Array(shoal * (joints + 1) * 4)
     this.leaves = new Vertices(14 * 2 * 6 * 5)
     this.points = new Vertices(3000)
-    this.trails = new Vertices(5 * 30 * 6)
+    this.trails = new Vertices(shoal * 30 * 6)
     for (let i = 0; i < 105; i++) this.fireflies.push([random(), random(), range(0, tau), range(0, 1)])
   }
   resize(w, h) {
@@ -423,7 +426,7 @@ export class Pond {
   }
   shake() {
     for (let i = 0; i < 38 && this.petals.length < 115; i++) this.petal(true)
-    for (let i = 0; i < 7; i++) this.wave.pulse(this.w * random(), this.h * random(), 1.85, 4.5)
+    for (let i = 0; i < 7; i++) this.wave.pulse(this.w * random(), this.h * random(), 3.7, 4.5)
     this.note(0.5, 1, true)
   }
   feed(x, y) {
@@ -561,10 +564,10 @@ export class Pond {
     if (abs(dx) + abs(dy) > 0.0005) {
       const { wave, w, h } = this
       for (let i = 0; i < 1; i += 0.047) {
-        wave.pulse(21, h * i, dx * 1.65, 5)
-        wave.pulse(w - 21, h * i, -dx * 1.65, 5)
-        wave.pulse(w * i, 21, dy * 1.65, 5)
-        wave.pulse(w * i, h - 21, -dy * 1.65, 5)
+        wave.pulse(21, h * i, dx * 4.1, 5)
+        wave.pulse(w - 21, h * i, -dx * 4.1, 5)
+        wave.pulse(w * i, 21, dy * 4.1, 5)
+        wave.pulse(w * i, h - 21, -dy * 4.1, 5)
       }
     }
     this.assignFood()
@@ -586,7 +589,8 @@ export class Pond {
         b.y = clamp(b.y - dy * push, 12, this.h - 12)
       }
     }
-    this.school.sort((a, b) => a.depth - b.depth)
+    // Fins blend over whatever lies below them, so draw the deepest fish first.
+    this.school.sort((a, b) => b.sunk - a.sunk)
     for (const f of this.school) f.body(this)
     if (this.night > 0.01) {
       for (const f of this.school) {
