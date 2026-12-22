@@ -1,6 +1,7 @@
 import { Pond, clamp } from './pond.js'
 import { renderer } from './render.js'
 import { sensor } from './motion.js'
+import { governor } from './quality.js'
 import { note, sound, ambience } from './audio.js'
 
 const canvas = document.querySelector('canvas')
@@ -12,16 +13,22 @@ const indicator = document.querySelector('#indicator')
 const input = sensor(() => pond.shake())
 const pressed = new Set()
 
-let quality = 1,
+const pace = governor()
+let drawn = 1,
+  paused = false,
   animation,
   generation = 0
 function resolution() {
   const w = canvas.clientWidth,
     h = canvas.clientHeight
+  if (!w || !h) return
+  drawn = pace.quality
   const dpr = Math.min(devicePixelRatio, 2.5, Math.sqrt(3200000 / (w * h)))
-  const scale = Math.min(dpr, Math.max(1, dpr * quality))
-  canvas.width = Math.round(w * scale)
-  canvas.height = Math.round(h * scale)
+  const scale = Math.min(dpr, Math.max(1, dpr * drawn))
+  const width = Math.round(w * scale),
+    height = Math.round(h * scale)
+  if (canvas.width !== width) canvas.width = width
+  if (canvas.height !== height) canvas.height = height
 }
 function resize() {
   const w = canvas.clientWidth,
@@ -53,7 +60,7 @@ function toggle(id, action) {
 toggle('sound', sound)
 toggle('night', (on) => {
   dark = on
-  pond.wave.pulse(pond.w * 0.5, pond.h * 0.5, 3, 7)
+  pond.wave.pulse(pond.w * 0.5, pond.h * 0.5, 14, 8)
   note(0.24, 0.55, true)
 })
 const focusButton = document.querySelector('#focus')
@@ -108,7 +115,11 @@ function releaseTouches() {
   touches.clear()
 }
 addEventListener('blur', releaseTouches)
-document.addEventListener('visibilitychange', releaseTouches)
+document.addEventListener('visibilitychange', () => {
+  releaseTouches()
+  // The gap before the next frame says nothing about speed.
+  paused = true
+})
 
 const touches = new Map()
 const coords = (e) => [(e.clientX * pond.w) / canvas.clientWidth, (e.clientY * pond.h) / canvas.clientHeight]
@@ -119,7 +130,7 @@ canvas.onpointerdown = (e) => {
   canvas.setPointerCapture(e.pointerId)
   const [x, y] = coords(e)
   touches.set(e.pointerId, { x, y, drag: false, start: performance.now(), rain: false })
-  pond.wave.pulse(x, y, 1.25)
+  pond.wave.pulse(x, y, 2.2)
 }
 let lastNote = 0
 canvas.onpointermove = (e) => {
@@ -130,7 +141,7 @@ canvas.onpointermove = (e) => {
   if (dist < (p.drag ? 3 : 13)) return
   const count = Math.min(20, Math.ceil(dist / 11))
   for (let i = 1; i <= count; i++)
-    pond.wave.pulse(p.x + ((x - p.x) * i) / count, p.y + ((y - p.y) * i) / count, 0.89, 3)
+    pond.wave.pulse(p.x + ((x - p.x) * i) / count, p.y + ((y - p.y) * i) / count, 1.7, 4.6)
   if (pond.t > lastNote + 0.19) {
     note(x / pond.w, 0.35)
     lastNote = pond.t
@@ -147,24 +158,17 @@ canvas.onlostpointercapture = canvas.onpointercancel = (e) => touches.delete(e.p
 async function start() {
   const run = ++generation
   try {
-    const draw = await renderer(canvas)
-    if (generation !== run) return
-    let cost = 16,
-      samples = 0
+    const draw = await renderer(canvas, () => generation !== run)
+    if (!draw || generation !== run) return
     let last = performance.now(),
       audioTime = 0
     function frame(now) {
       if (run !== generation) return
       const elapsed = now - last
-      if (elapsed > 0 && elapsed < 95) {
-        cost += (elapsed - cost) * 0.055
-        if (++samples >= 120) {
-          const previous = quality
-          if (cost > 23) quality = Math.max(0.6, quality - 0.1)
-          else if (cost < 17.4) quality = Math.min(1, quality + 0.05)
-          if (previous !== quality && devicePixelRatio > 1) resolution()
-          samples = 0
-        }
+      if (paused) paused = false
+      else {
+        pace.frame(elapsed)
+        if (drawn !== pace.quality) resolution()
       }
       const dt = clamp(elapsed / 1000, 0, 0.055)
       last = now
@@ -174,7 +178,7 @@ async function start() {
       for (const p of touches.values()) {
         if (!p.drag && now - p.start >= 460) {
           if (!p.rain) {
-            pond.wave.pulse(p.x, p.y, 1.75, 4)
+            pond.wave.pulse(p.x, p.y, 2.6, 5)
             note(p.x / pond.w, 0.42)
           }
           p.rain = raining = true
@@ -182,7 +186,7 @@ async function start() {
       }
       const quiet = reduced.matches && !x && !y && !raining && !pond.food.length && !touches.size
       pond.step(quiet ? dt * 0.45 : dt, x, y, dark, raining)
-      draw(pond)
+      draw(pond, drawn)
       if (input.mode === 'motion' || input.mode === 'mouse') {
         indicator.setAttribute('cx', 16 + pond.nx * 7)
         indicator.setAttribute('cy', 16 + pond.ny * 7)
@@ -200,7 +204,8 @@ async function start() {
       }),
     )
   } catch (e) {
-    if (run !== generation) return
+    // The browser restores a lost context later and then starts the pond again.
+    if (run !== generation || canvas.getContext('webgl2')?.isContextLost()) return
     focusButton.hidden = true
     focus(false)
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {})

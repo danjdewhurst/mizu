@@ -1,314 +1,293 @@
-// World units use a top-left origin. The pond bed and articulated koi share
-// an underwater framebuffer. The surface refracts it before we draw floaters.
-const screen = `#version 300 es
-out vec2 uv;
-void main(){
-  vec2 xy=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
-  gl_Position=vec4(xy*2.-1.,0.,1.);
-  uv=vec2(xy.x,1.-xy.y);
-}`
-const common = `#version 300 es
-precision highp float;
-uniform vec2 size, tilt;
-uniform float time, night;
-uniform sampler2D art, waves;
-in vec2 uv;
-out vec4 color;
-`
-const bed =
-  common +
-  `
-void main(){
-  vec2 p=(uv-.5)*size;
-  // Let portrait phones retain the sun and the shaded canopy.
-  vec2 cover=max(size,vec2(size.y*1.6,size.x/1.6));
-  vec2 wide=p/cover+.5;
-  vec2 tall=vec2(uv.y,1.-uv.x);
-  vec2 q=size.y>size.x*1.13?tall:mix(uv,wide,.52);
-  q=.048+.904*q+tilt*.036;
-  vec3 c=texture(art,q).rgb;
-  color=vec4(c*vec3(1.16,1.23,1.14),1.);
-}`
-const lightMap =
-  common +
-  `
-// Distance to the boundary between the nearest two light cells.
-float caustic(vec2 p,float t){
-  vec2 cell=floor(p);
-  vec2 f=fract(p);
-  vec2 nearest=vec2(9.);
-  for(int i=-1;i<=1;i++){
-    for(int j=-1;j<=1;j++){
-      vec2 offset=vec2(i,j);
-      vec3 hash=fract(vec3(mod(offset+cell,8.).xyx)*vec3(.1031,.1030,.0973));
-      hash+=dot(hash,hash.yzx+33.33);
-      vec2 seed=fract((hash.xx+hash.yz)*hash.zy);
-      vec2 r=offset+.5+.37*sin(seed*6.283+t)-f;
-      float d=dot(r,r);
-      nearest=vec2(min(d,nearest.x),min(max(d,nearest.x),nearest.y));
-    }
-  }
-  float d=nearest.y-nearest.x;
-  return (.52*exp(-d*9.)+.48*exp(-d*44.))*(.13+nearest.x);
-}
-// Bake two seamless fields once, then advect them at different depths.
-void main(){
-  color=vec4(caustic(uv*8.,0.),caustic(uv*8.,2.75),0.,1.);
-}`
-const surface =
-  common +
-  `
-uniform sampler2D lightTex, canopy;
-uniform float rain;
-// Reuse the maple silhouettes at opposite corners of the pond artwork.
-// The reflection sways independently and bends more than the pond bed.
-float branches(vec2 n,vec2 s,float t){
-  if(uv.y>=.36 && uv.y<=.55) return 0.;
-  vec2 wind=vec2(sin(t*.63+uv.y*5.),cos(t*.48+uv.x*4.));
-  vec2 drift=wind*10.+s*2.4+100.*n/(1.+length(n));
-  vec2 v=uv+drift/size-tilt*.035;
-  vec2 top=vec2(.13,.025)+v*size/vec2(2260.,1410.);
-  vec2 bottom=vec2(.97,.96)-(1.-v)*size/vec2(2050.,1280.);
-  vec2 q=uv.y<.36?top:bottom;
-  float mask=uv.y<.36?(1.-smoothstep(.18,.36,uv.y))*(1.-smoothstep(.45,.7,top.x))
-                     :smoothstep(.55,.84,uv.y)*smoothstep(.5,.75,bottom.x);
-  // Fade before a strong tilt or wave stretches the outermost texel.
-  vec2 margin=min(q,1.-q);
-  mask*=smoothstep(0.,.025,min(margin.x,margin.y));
-  if(mask==0.) return 0.;
-  float leaves=textureLod(canopy,q,.6).g;
-  float sky=textureLod(canopy,q,5.).g;
-  return mask*smoothstep(.005,.065,sky-leaves);
-}
-void main(){
-  vec2 p=uv*size;
-  float t=time*.46;
-  vec2 n=(texture(waves,uv).rg*255.-128.)/127.;
-  vec2 s=vec2(sin(dot(p,vec2(.036,.024))+t),cos(dot(p,vec2(.021,-.031))-t*1.3));
-  s+=.44*vec2(cos(p.y*.086+t*2.),sin(p.x*.061+t));
-  vec2 bent=p+(n/(1.+.68*length(n)))*22.+s*.94;
-  vec2 q=bent/size;
-  vec3 c=texture(art,vec2(q.x,1.-q.y)).rgb;
-  vec2 a=bent*.008+tilt*.16;
-  a+=.155*sin(a.yx*3.+t*.4)+.076*cos(a.xy*5.-t*.54)+.047*s+.022*sin(p.yx*.123+s);
-  vec2 field=a*.125;
-  float layer1=texture(lightTex,field+vec2(.014,.006)*t).r;
-  float layer2=texture(lightTex,field.yx*1.23-vec2(.011,.018)*t).g;
-  float ca=layer1+.68*layer2+layer1*layer2*3.5;
-  float light=clamp(.56+.28*sin(a.x*2.4-a.y*1.3)+.24*cos(a.y*3.4+a.x*1.3),0.,1.);
-  float bank=smoothstep(.24,.57,length(uv-vec2(.55,.54)));
-  float caust=ca*light*(.19+.58*bank)*(1.-.84*smoothstep(.25,.7,c.r));
-  float shade=branches(n,s,t)*(1.-rain*.55);
-  float sunlit=1.-rain*.58;
-  // Keep steep drag waves from turning into a solid white streak.
-  float slope=length(n);
-  float edge=slope/(1.+1.8*slope);
-  float sparkle=pow(clamp(abs(dot(n,vec2(.64,.77)))*3.4+.245*s.x+.13*s.y,0.,1.),5.);
-  sparkle*=.72/(1.+1.6*slope);
-  vec3 lit=c*vec3(1.03,1.,.93)+vec3(.012,.064,.04)*light;
-  vec2 ray=uv-vec2(.17,-.036)+tilt*.02;
-  float phi=atan(ray.x,ray.y);
-  float shaft=.57+.1*cos(phi*48.+.5*s.x)+.07*cos(phi*91.+t*.4);
-  vec3 sun=exp(-4.6*length(ray))*vec3(.94,.46,.085)*shaft*sunlit;
-  lit*=mix(vec3(.83,.83,.92),vec3(1.,.99,1.),smoothstep(.16,.65,c.r));
-  lit+=sun*(.32+.68*c);
-  lit*=1.-.56*(1.-smoothstep(.0,.22,uv.y))*(1.-smoothstep(.17,.5,uv.x));
-  lit+=caust*(vec3(.5,.76,.43)+c*.24)*sunlit;
-  lit+=vec3(1.,.95,.76)*sparkle*.79+edge*vec3(.17,.27,.28);
-  lit*=1.+dot(n,vec2(-.36,-.42))/(1.+slope);
-  lit=mix(lit,lit*vec3(.59,.74,.91)+vec3(.016,.032,.052),rain);
-  lit=mix(lit,vec3(.008,.073,.067),shade*.53);
-  if(night<.002){
-    color=vec4(lit*(1.07-.62*dot(uv-.5,uv-.5)),1.);
-    return;
-  }
-  vec3 moon=c*vec3(.22,.37,.61)+vec3(.006,.012,.056);
-  float pearl=pow(max(c.r,c.g),3.);
-  moon+=pearl*(vec3(.60,.56,.51)*c+vec3(.106,.052,.08));
-  moon+=vec3(.065,.84,1.)*(caust*.55+edge*1.22+sparkle*.51);
-  moon+=vec3(.31,.29,.48)*sparkle;
-  // The reflected moon breaks up across crests and shifts with the viewer.
-  vec2 center=vec2(size.y>size.x?.53:.52,.18)-tilt*vec2(.09,.068);
-  float radius=clamp(size.y*.075,61.,90.);
-  vec2 r=((uv-center)*size+n*157.+s*vec2(3.2,1.9))/radius;
-  r.x+=.024*sin(p.y*.39+t*1.66)+.019*sin(p.y*.137-t*2.3);
-  float dist=length(r);
-  float disc=1.-smoothstep(.86,1.09,dist+.033*s.x+.054*sin(uv.y*275.+s.y));
-  float halo=exp(-dist*.85)*.82+exp(-abs(dist-1.)*4.)*.16;
-  float trail=exp(-abs(r.x)*1.12)*exp(-abs(r.y)*.26);
-  float fleck=smoothstep(.36,.87,sin(p.y*.43+t+s.x)*s.y);
-  vec3 reflection=vec3(.24,.58,1.)*halo + vec3(.3,.76,.96)*trail*fleck*.32;
-  moon+=reflection*(1.-rain*.55);
-  vec3 ivory=vec3(.91,.977,1.)*(.96+.04*s.y);
-  moon=mix(moon,ivory,disc*(.63-rain*.35));
-  moon=mix(moon,vec3(.006,.025,.064),shade*.43);
-  vec2 v=uv-.5;
-  color=vec4(mix(lit,moon,night)*(1.07-.62*dot(v,v)),1.);
-}`
-const objectVertex = `#version 300 es
-uniform vec2 size;
-layout(location=0) in vec2 pos;
-layout(location=1) in vec2 tex;
-layout(location=2) in float shade;
-uniform float shadow;
-out vec2 uv;
-out float z;
-void main(){
-  vec2 offset=(20.+(1.-shade)*70.)*vec2(.66,1.)*shadow;
-  gl_Position=vec4(((pos+offset)/size-.5)*vec2(2,-2),0,1);
-  uv=tex;z=mix(shade,-.46,shadow);
-}`
-const objectFrag =
-  common +
-  `
-in float z;
-uniform float plant;
-void main(){
-  vec4 a=z<0.?textureLod(art,uv,4.75):texture(art,uv);
-  if(z<0.){
-    color=vec4(.002,.038,.041,-z*a.a);
-  }else{
-    vec3 c=a.rgb*mix(vec3(1.03,.99,.91),vec3(.32,.58,.81),plant*night);
-    if(plant<.5) c=mix(vec3(.015,.23,.23),c,z);
-    else c+=night*vec3(.54,.23,.36)*max(0.,a.r-a.g)*2.;
-    float veil=smoothstep(.16,.38,abs(fract(uv.x*4.)-.5))*.34+smoothstep(.5,.81,uv.y)*.22;
-    color=vec4(c,a.a*(plant>.5?1.:.996-veil));
-  }
-}`
-const pointVertex = `#version 300 es
-layout(location=0) in vec2 pos;
-layout(location=1) in vec4 props;
-uniform vec2 size;
-uniform float scale;
-out vec3 info;
-void main(){
-  gl_Position=vec4((pos/size-.5)*vec2(2,-2),0,1);
-  gl_PointSize=props.x*scale;
-  info=props.yzw;
-}`
-const pointFrag =
-  common.replace('in vec2 uv;', 'in vec3 info;') +
-  `
-void main(){
-  vec2 v=gl_PointCoord*2.-1.;
-  float d=length(v);
-  float k=info.x;
-  if(k<.5){
-    float a=info.y;
-    vec2 p=mat2(cos(a),sin(a),-sin(a),cos(a))*v;
-    p.y+=.12*p.x*p.x;
-    float w=abs(p.y)*2.+p.x*p.x+.12*p.x;
-    vec3 c=mix(vec3(1.,.53,.61),vec3(1.,.92,.86),smoothstep(-.35,.4,p.y));
-    c+=.22*exp(-abs(p.y)*22.);
-    color=vec4(mix(c,c*vec3(.72,.74,1.),night),(1.-smoothstep(.82,1.,w))*info.z);
-  }else if(k<1.5){
-    color=vec4(mix(vec3(.42,.155,.03),vec3(1.,.86,.42),1.-smoothstep(.0,1.,length(v+.27))),
-       (1.-smoothstep(.73,.95,d))*info.z);
-  }else if(k>3.5){
-    vec3 c=mix(vec3(.06,.75,1.),vec3(.72,1.,.97),exp(-d*11.));
-    color=vec4(c,(exp(-d*4.5)+.47*exp(-d*d*91.))*info.z);
-  }else if(k>2.5){
-    float rim=exp(-abs(d-.76)*11.);
-    float gloss=exp(-length(v+vec2(.37,.46))*6.);
-    color=vec4(mix(vec3(.88,.99,.94),vec3(.26,.95,1.),night),(.62*rim+gloss*2.6)*info.z);
-  }else{
-    float m=exp(-d*5.)+.8*exp(-d*d*180.);
-    vec3 c=mix(vec3(1.,.95,.69),vec3(.36,1.,.98),info.y*night);
-    color=vec4(c,m*info.z);
-  }
-}`
+import * as glsl from './shaders.js'
+import { readKoi } from './koi.js'
+import { joints, shoal } from './pond.js'
 
-export async function renderer(canvas) {
+const VARIETIES = ['kohaku', 'ogon', 'sanke', 'tancho']
+// Relief of the koi height map as a fraction of the body length.
+const RELIEF = 0.0022
+
+// A restored graphics context needs every file again, perhaps offline, so keep them all.
+const files = new Map()
+function load(name, read) {
+  if (!files.has(name)) {
+    const file = read('art/' + name)
+    files.set(name, file)
+    // The next request starts a new download after a failure.
+    file.catch(() => files.delete(name))
+  }
+  return files.get(name)
+}
+const picture = (name) =>
+  load(name + '.webp', async (src) => {
+    const image = new Image()
+    image.src = src
+    await image.decode()
+    return image
+  })
+const model = (name) =>
+  load(name, async (src) => {
+    const response = await fetch(src)
+    if (!response.ok) throw Error(`Failed to load ${src}`)
+    return readKoi(await response.arrayBuffer())
+  })
+
+// A lost context can return during a download. The caller then starts a new renderer, and
+// `stale` tells the old one to leave the shared context alone.
+export async function renderer(canvas, stale) {
   const gl = canvas.getContext('webgl2', {
-    alpha: true,
+    alpha: false,
     antialias: false,
     depth: false,
     preserveDrawingBuffer: false,
+    powerPreference: 'high-performance',
   })
   if (!gl) throw Error('This pond needs WebGL 2. Enable graphics acceleration and reload.')
-  const { TEXTURE_2D: T, ARRAY_BUFFER: B, FRAMEBUFFER: F } = gl
-  function program(v, f) {
+  const { TEXTURE_2D: T, ARRAY_BUFFER: B, ELEMENT_ARRAY_BUFFER: E, FRAMEBUFFER: F, RENDERBUFFER: R } = gl
+  const precise = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
+  const defines = { JOINTS: joints.toFixed(1), FOCUS: '155.', ...(precise ? {} : { COARSE: 1 }) }
+  const prelude = Object.entries(defines).map(([key, value]) => `#define ${key} ${value}\n`).join('')
+
+  // Start every program before the first question about a result. The browser can then compile
+  // them side by side while the art downloads. Call the returned function to finish a program.
+  function program(v, f, samplers) {
     const p = gl.createProgram()
-    for (const [stage, src] of [
+    const shaders = [
       [gl.VERTEX_SHADER, v],
       [gl.FRAGMENT_SHADER, f],
-    ]) {
+    ].map(([stage, src]) => {
       const shader = gl.createShader(stage)
-      gl.shaderSource(shader, src)
+      gl.shaderSource(shader, src.replace('\n', '\n' + prelude))
       gl.compileShader(shader)
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
       gl.attachShader(p, shader)
-      gl.deleteShader(shader)
-    }
+      return shader
+    })
     gl.linkProgram(p)
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p))
-    const uniforms = {}
-    for (const key of [
-      'size',
-      'tilt',
-      'time',
-      'night',
-      'waves',
-      'lightTex',
-      'canopy',
-      'rain',
-      'shadow',
-      'plant',
-      'scale',
-    ]) {
-      uniforms[key] = gl.getUniformLocation(p, key)
+    return () => {
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS))
+        throw Error([...shaders.map((shader) => gl.getShaderInfoLog(shader)), gl.getProgramInfoLog(p)].join('\n'))
+      for (const shader of shaders) gl.deleteShader(shader)
+      const uniforms = {}
+      for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i--; ) {
+        const name = gl.getActiveUniform(p, i).name.replace('[0]', '')
+        uniforms[name] = gl.getUniformLocation(p, name)
+      }
+      gl.useProgram(p)
+      for (const [name, unit] of Object.entries(samplers)) gl.uniform1i(uniforms[name], unit)
+      return { p, ...uniforms }
     }
-    return { p, ...uniforms }
   }
-  function texture(image) {
+
+  // Each texture keeps one unit for the whole session. Unit 0 holds the art of the current draw.
+  const unit = { art: 0, relief: 1, beams: 2, mask: 3, sky: 4, swellMap: 5, heights: 6, spine: 7, dusk: 8, bedRelief: 9 }
+  function texture(slot, { filter = gl.LINEAR, mips = false, wrap = gl.CLAMP_TO_EDGE } = {}) {
     const tex = gl.createTexture()
+    gl.activeTexture(gl.TEXTURE0 + slot)
     gl.bindTexture(T, tex)
-    gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, image ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR)
-    gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    for (const param of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(T, param, gl.CLAMP_TO_EDGE)
-    if (image) {
-      gl.texImage2D(T, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
-      gl.generateMipmap(T)
-    }
+    gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : filter)
+    gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, filter)
+    gl.texParameteri(T, gl.TEXTURE_WRAP_S, wrap)
+    gl.texParameteri(T, gl.TEXTURE_WRAP_T, wrap)
     return tex
   }
-  const images = Promise.all(
-    ['pond', 'koi', 'pads'].map(async (name) => {
-      const img = new Image()
-      img.src = 'art/' + name + '.webp'
-      await img.decode()
-      return texture(img)
-    }),
-  )
-  const floor = program(screen, bed),
-    water = program(screen, surface)
-  const mesh = program(objectVertex, objectFrag),
-    dots = program(pointVertex, pointFrag)
-  const [pond, koi, pads] = await images
-  const scene = texture(),
-    field = texture(),
-    fb = gl.createFramebuffer()
-  const bake = program(screen, lightMap)
-  const highlights = texture()
-  gl.texImage2D(T, 0, gl.RG8, 512, 512, 0, gl.RG, gl.UNSIGNED_BYTE, null)
-  for (const param of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(T, param, gl.REPEAT)
-  gl.bindFramebuffer(F, fb)
-  gl.framebufferTexture2D(F, gl.COLOR_ATTACHMENT0, T, highlights, 0)
-  gl.viewport(0, 0, 512, 512)
-  gl.useProgram(bake.p)
-  gl.drawArrays(gl.TRIANGLES, 0, 3)
-  gl.activeTexture(gl.TEXTURE2)
-  gl.bindTexture(T, highlights)
-  gl.activeTexture(gl.TEXTURE3)
-  gl.bindTexture(T, pond)
-  gl.activeTexture(gl.TEXTURE0)
-  gl.deleteProgram(bake.p)
+  const anisotropy = gl.getExtension('EXT_texture_filter_anisotropic')
+  function photo(slot, image, format = gl.RGBA8) {
+    const tex = texture(slot, { mips: true })
+    const plain = format === gl.R8 ? gl.RED : gl.RGBA
+    // Colour times coverage keeps dark fringes out of the mipmaps.
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+    gl.texImage2D(T, 0, format, plain, gl.UNSIGNED_BYTE, image)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.generateMipmap(T)
+    if (anisotropy) gl.texParameterf(T, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, 4)
+    return tex
+  }
+
+  const programs = [
+    program(glsl.screen, glsl.swell, unit),
+    program(glsl.beamVertex, glsl.beamFragment, unit),
+    program(glsl.screen, glsl.bed, { ...unit, relief: unit.bedRelief }),
+    program(glsl.koiVertex, glsl.koiFragment, unit),
+    program(glsl.koiVertex, glsl.maskFragment, unit),
+    program(glsl.screen, glsl.surface, { ...unit, scene: unit.art }),
+    program(glsl.spriteVertex, glsl.lilyFragment, unit),
+    program(glsl.spriteVertex, glsl.maskFragment, unit),
+    program(glsl.pointVertex, glsl.pointFragment, unit),
+    program(glsl.pointVertex, glsl.glowFragment, unit),
+  ]
+  const [mesh, bedArt, bedRelief, skyArt, koiRelief, lilyArt, bitArt, ...skins] = await Promise.all([
+    model('koi.bin'),
+    ...['bed', 'bed-light', 'sky', 'koi-detail', 'lilies', 'bits', ...VARIETIES.map((name) => 'koi-' + name)].map(picture),
+  ])
+  if (stale() || gl.isContextLost()) return
+  const [swell, beam, bed, koi, koiMask, surface, lily, lilyMask, dots, glow] = programs.map((finish) => finish())
+  for (const p of [koi, koiMask]) {
+    gl.useProgram(p.p)
+    gl.uniform3fv(p.hinge, mesh.hinge)
+    gl.uniform3fv(p.axle, mesh.axle)
+  }
+
+  const art = {
+    bed: photo(0, bedArt),
+    lilies: photo(0, lilyArt),
+    bits: photo(0, bitArt),
+    koi: skins.map((image) => photo(0, image)),
+  }
+  photo(unit.sky, skyArt)
+  photo(unit.relief, koiRelief, gl.R8)
+  photo(unit.bedRelief, bedRelief)
+  // Fetch the moonlit lilies on the first night. Until they fade in, a tint stands in for them.
+  let dusk = 0,
+    moonlit = false,
+    nextTry = 0
+  texture(unit.dusk)
+  gl.texImage2D(T, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+  function loadDusk(t) {
+    nextTry = Infinity
+    picture('lilies-night').then(
+      (image) => {
+        if (stale() || gl.isContextLost()) return
+        photo(unit.dusk, image)
+        moonlit = true
+      },
+      () => (nextTry = t + 8),
+    )
+  }
+
+  const heights = texture(unit.heights)
+  const spine = texture(unit.spine, { filter: gl.NEAREST })
+  gl.texStorage2D(T, 1, gl.RGBA32F, joints + 1, shoal)
+
+  const fish = gl.createVertexArray()
+  gl.bindVertexArray(fish)
+  gl.bindBuffer(B, gl.createBuffer())
+  gl.bufferData(B, mesh.bytes, gl.STATIC_DRAW)
+  gl.bindBuffer(E, gl.createBuffer())
+  gl.bufferData(E, mesh.index, gl.STATIC_DRAW)
+  for (const [i, count, type, normalized, offset] of [
+    [0, 3, gl.SHORT, true, 0],
+    [1, 1, gl.UNSIGNED_BYTE, false, 6],
+    [2, 1, gl.UNSIGNED_BYTE, true, 7],
+    [3, 3, gl.BYTE, true, 8],
+    [4, 2, gl.UNSIGNED_SHORT, true, 12],
+    [5, 1, gl.UNSIGNED_BYTE, true, 11],
+  ]) {
+    gl.enableVertexAttribArray(i)
+    gl.vertexAttribPointer(i, count, type, normalized, 16, offset)
+  }
+
+  // The beams need no vertex data. The shader reads each corner from its index.
+  const net = gl.createVertexArray()
+  gl.bindVertexArray(net)
+  const netIndex = gl.createBuffer()
+  gl.bindBuffer(E, netIndex)
+  let grid = [0, 0]
+
+  const loose = gl.createVertexArray()
   const buffer = gl.createBuffer()
+  gl.bindVertexArray(loose)
   gl.bindBuffer(B, buffer)
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
   gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-  let width, height, lastWave
-  function batch(data, stride) {
+
+  function framebuffer(tex) {
+    const fb = gl.createFramebuffer()
+    gl.bindFramebuffer(F, fb)
+    if (tex) gl.framebufferTexture2D(F, gl.COLOR_ATTACHMENT0, T, tex, 0)
+    return fb
+  }
+  const swellMap = texture(unit.swellMap),
+    beams = texture(unit.beams, { mips: true }),
+    mask = texture(unit.mask, { mips: true }),
+    scene = texture(unit.art)
+  const targets = {
+    swell: framebuffer(swellMap),
+    beams: framebuffer(beams),
+    mask: framebuffer(mask),
+    scene: framebuffer(scene),
+    // Koi edges need antialiasing, so the scene renders to a multisampled buffer first.
+    smooth: framebuffer(),
+  }
+  const colour = gl.createRenderbuffer(),
+    depth = gl.createRenderbuffer()
+  const maxSamples = gl.getParameter(gl.MAX_SAMPLES)
+
+  let width, height, lastWave, lastQuality
+  const sizes = {}
+  function allocate(name, slot, tex, w, h, format, type = gl.UNSIGNED_BYTE) {
+    if (sizes[name]?.[0] === w && sizes[name][1] === h) return
+    sizes[name] = [w, h]
+    gl.activeTexture(gl.TEXTURE0 + slot)
+    gl.bindTexture(T, tex)
+    const plain = { [gl.R8]: gl.RED, [gl.RG8]: gl.RG, [gl.R16F]: gl.RED }[format] ?? gl.RGBA
+    gl.texImage2D(T, 0, format, w, h, 0, plain, type, null)
+  }
+  function resize(w, h, wave, quality) {
+    width = canvas.width
+    height = canvas.height
+    lastWave = wave
+    lastQuality = quality
+    // A slow device gets coarser light as well as fewer pixels.
+    const fine = quality > 0.75
+    // Water softens the scene, so it needs fewer pixels than the lilies.
+    const scale = Math.min(1, quality * Math.sqrt(2200000 / (width * height)))
+    const sw = Math.round(width * scale),
+      sh = Math.round(height * scale),
+      samples = Math.min(fine ? 4 : 2, maxSamples)
+    allocate('scene', unit.art, scene, sw, sh, gl.RGBA8)
+    if (sizes.smooth !== `${sw} ${sh} ${samples}`) {
+      sizes.smooth = `${sw} ${sh} ${samples}`
+      gl.bindFramebuffer(F, targets.smooth)
+      for (const [rb, format, point] of [
+        [colour, gl.RGBA8, gl.COLOR_ATTACHMENT0],
+        [depth, gl.DEPTH_COMPONENT16, gl.DEPTH_ATTACHMENT],
+      ]) {
+        gl.bindRenderbuffer(R, rb)
+        gl.renderbufferStorageMultisample(R, samples, format, sw, sh)
+        gl.framebufferRenderbuffer(F, point, R, rb)
+      }
+    }
+    const swells = fine ? 2 : 1.4,
+      ray = fine ? 1.6 : 2.4
+    allocate('heights', unit.heights, heights, wave.w, wave.h, gl.R16F, gl.FLOAT)
+    allocate(
+      'swell',
+      unit.swellMap,
+      swellMap,
+      Math.round(wave.w * swells),
+      Math.round(wave.h * swells),
+      precise ? gl.RGBA16F : gl.RGBA8,
+      precise ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE,
+    )
+    allocate('beams', unit.beams, beams, Math.round(w / ray), Math.round(h / ray), gl.R8)
+    allocate('mask', unit.mask, mask, Math.round(w / 3), Math.round(h / 3), gl.RGBA8)
+    const gx = Math.round(w / ray / 2.25),
+      gy = Math.round(h / ray / 2.25)
+    if (grid[0] === gx && grid[1] === gy) return
+    grid = [gx, gy]
+    const index = new Uint32Array(gx * gy * 6)
+    let k = 0
+    // Narrow columns let the graphics card reuse the corners it has just computed.
+    for (let from = 0; from < gx; from += 14) {
+      for (let y = 0; y < gy; y++) {
+        for (let x = from; x < Math.min(gx, from + 14); x++) {
+          const a = y * (gx + 1) + x,
+            b = a + gx + 1
+          index[k++] = a
+          index[k++] = a + 1
+          index[k++] = b
+          index[k++] = b
+          index[k++] = a + 1
+          index[k++] = b + 1
+        }
+      }
+    }
+    gl.bindVertexArray(net)
+    gl.bufferData(E, index, gl.STATIC_DRAW)
+  }
+
+  function upload(data, stride) {
+    gl.bindVertexArray(loose)
+    gl.bindBuffer(B, buffer)
     gl.bufferData(B, data.view(), gl.STREAM_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, stride * 4, 0)
@@ -318,61 +297,138 @@ export async function renderer(canvas) {
       gl.enableVertexAttribArray(2)
       gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 20, 16)
     } else gl.disableVertexAttribArray(2)
-    gl.drawArrays(stride === 5 ? gl.TRIANGLES : gl.POINTS, 0, data.length / stride)
   }
-  return function draw(state) {
-    const { w, h, t, nx, ny, night, wave, fish, leaves, points } = state
-    function use(program, tex) {
+  function paint(tex) {
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(T, tex)
+  }
+  function mipmaps(slot) {
+    gl.activeTexture(gl.TEXTURE0 + slot)
+    gl.generateMipmap(T)
+  }
+
+  return function draw(state, quality) {
+    const { w, h, t, nx, ny, night, wave, school, spines, leaves, points, trails } = state
+    if (canvas.width !== width || canvas.height !== height || lastWave !== wave || lastQuality !== quality)
+      resize(w, h, wave, quality)
+    function use(program) {
       gl.useProgram(program.p)
       gl.uniform2f(program.size, w, h)
       gl.uniform2f(program.tilt, nx, ny)
       gl.uniform1f(program.time, t)
       gl.uniform1f(program.night, night)
-      gl.bindTexture(T, tex)
+      gl.uniform1f(program.rain, state.rain)
     }
-    if (canvas.width !== width || canvas.height !== height || lastWave !== wave) {
-      lastWave = wave
-      width = canvas.width
-      height = canvas.height
-      gl.viewport(0, 0, width, height)
-      gl.bindTexture(T, scene)
-      gl.texImage2D(T, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
-      gl.bindFramebuffer(F, fb)
-      gl.framebufferTexture2D(F, gl.COLOR_ATTACHMENT0, T, scene, 0)
-      gl.activeTexture(gl.TEXTURE1)
-      gl.bindTexture(T, field)
-      gl.texImage2D(T, 0, gl.RG8, wave.w, wave.h, 0, gl.RG, gl.UNSIGNED_BYTE, null)
-      gl.activeTexture(gl.TEXTURE0)
+    function begin(name) {
+      gl.bindFramebuffer(F, name ? targets[name] : null)
+      gl.viewport(0, 0, ...(name ? sizes[name === 'smooth' ? 'scene' : name] : [width, height]))
     }
-    gl.bindFramebuffer(F, fb)
+    function full() {
+      gl.bindVertexArray(loose)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+    }
+    function drawKoi(program, f, solid, fins) {
+      gl.uniform1i(program.id, f.id)
+      gl.uniform4f(program.body, f.len, f.roll, f.phase, f.effort)
+      gl.uniform4f(program.pose, f.sunk, f.stroke, f.fold, f.pitch)
+      paint(art.koi[f.skin])
+      if (solid) gl.drawElements(gl.TRIANGLES, mesh.solid, gl.UNSIGNED_SHORT, 0)
+      if (fins) {
+        gl.enable(gl.BLEND)
+        gl.depthMask(false)
+        gl.drawElements(gl.TRIANGLES, mesh.index.length - mesh.solid, gl.UNSIGNED_SHORT, mesh.solid * 2)
+        gl.depthMask(true)
+        gl.disable(gl.BLEND)
+      }
+    }
+
+    gl.activeTexture(gl.TEXTURE0 + unit.heights)
+    gl.texSubImage2D(T, 0, 0, 0, wave.w, wave.h, gl.RED, gl.FLOAT, wave.now)
+    gl.activeTexture(gl.TEXTURE0 + unit.spine)
+    gl.texSubImage2D(T, 0, 0, 0, joints + 1, shoal, gl.RGBA, gl.FLOAT, spines)
+
     gl.disable(gl.BLEND)
-    use(floor, pond)
-    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    begin('swell')
+    use(swell)
+    gl.uniform2f(swell.cells, wave.w, wave.h)
+    full()
+
+    begin('beams')
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    use(beam)
+    gl.uniform2i(beam.grid, ...grid)
     gl.enable(gl.BLEND)
-    use(mesh, koi)
-    gl.uniform1f(mesh.plant, 0)
-    gl.uniform1f(mesh.shadow, 1)
-    batch(fish, 5)
-    gl.uniform1f(mesh.shadow, 0)
-    gl.drawArrays(gl.TRIANGLES, 0, fish.length / 5)
-    gl.bindFramebuffer(F, null)
+    gl.blendFunc(gl.ONE, gl.ONE)
+    gl.bindVertexArray(net)
+    gl.drawElements(gl.TRIANGLES, grid[0] * grid[1] * 6, gl.UNSIGNED_INT, 0)
+    mipmaps(unit.beams)
+
+    begin('mask')
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.blendEquation(gl.MAX)
+    use(lilyMask)
+    gl.uniform2f(lilyMask.channel, 1, 0)
+    paint(art.lilies)
+    upload(leaves, 5)
+    gl.drawArrays(gl.TRIANGLES, 0, leaves.length / 5)
+    use(koiMask)
+    gl.uniform2f(koiMask.channel, 0, 1)
+    gl.bindVertexArray(fish)
+    for (const f of school) {
+      drawKoi(koiMask, f, true, true)
+      gl.enable(gl.BLEND)
+    }
+    gl.blendEquation(gl.FUNC_ADD)
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.disable(gl.BLEND)
-    use(water, scene)
-    gl.activeTexture(gl.TEXTURE1)
-    gl.bindTexture(T, field)
-    gl.texSubImage2D(T, 0, 0, 0, wave.w, wave.h, gl.RG, gl.UNSIGNED_BYTE, wave.normals)
-    gl.uniform1i(water.waves, 1)
-    gl.uniform1i(water.lightTex, 2)
-    gl.uniform1i(water.canopy, 3)
-    gl.uniform1f(water.rain, state.rain)
-    gl.activeTexture(gl.TEXTURE0)
-    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    mipmaps(unit.mask)
+
+    begin('smooth')
+    gl.clear(gl.DEPTH_BUFFER_BIT)
+    use(bed)
+    paint(art.bed)
+    full()
+    gl.enable(gl.DEPTH_TEST)
+    use(koi)
+    gl.bindVertexArray(fish)
+    for (const f of school) {
+      gl.uniform1f(koi.metal, f.skin === 1 ? 1 : 0.16)
+      gl.uniform1f(koi.raise, RELIEF * 1.8 * f.len)
+      drawKoi(koi, f, true, true)
+    }
+    gl.disable(gl.DEPTH_TEST)
     gl.enable(gl.BLEND)
-    use(mesh, pads)
-    gl.uniform1f(mesh.plant, 1)
-    batch(leaves, 5)
-    use(dots, null)
+    if (trails.length) {
+      use(glow)
+      gl.uniform1f(glow.scale, sizes.scene[0] / w)
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE)
+      upload(trails, 6)
+      gl.drawArrays(gl.POINTS, 0, trails.length / 6)
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    }
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, targets.smooth)
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, targets.scene)
+    gl.blitFramebuffer(0, 0, ...sizes.scene, 0, 0, ...sizes.scene, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT])
+
+    begin()
+    gl.disable(gl.BLEND)
+    use(surface)
+    paint(scene)
+    full()
+    gl.enable(gl.BLEND)
+    use(lily)
+    gl.uniform1f(lily.ready, dusk)
+    paint(art.lilies)
+    upload(leaves, 5)
+    gl.drawArrays(gl.TRIANGLES, 0, leaves.length / 5)
+    use(dots)
     gl.uniform1f(dots.scale, width / w)
-    batch(points, 6)
+    paint(art.bits)
+    upload(points, 6)
+    gl.drawArrays(gl.POINTS, 0, points.length / 6)
+    if (moonlit) dusk = Math.min(1, dusk + 0.04)
+    else if (night > 0.01 && t > nextTry) loadDusk(t)
   }
 }
